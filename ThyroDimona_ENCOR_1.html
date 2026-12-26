@@ -158,12 +158,6 @@ select option{background:var(--panel2)}
 .banco-table tr:hover td{background:var(--panel2)}
 .banco-table td button{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;padding:2px 5px}
 .banco-table td button.del{color:var(--warn)}
-@media print{
-  body>*{display:none!important}
-  .a4-print-wrap{display:block!important}
-  .a4{box-shadow:none!important;width:210mm!important;height:297mm!important}
-  @page{size:A4;margin:0}
-}
 
 .banco-group{margin-bottom:14px;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 .banco-group-header{background:var(--chip);padding:9px 12px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none}
@@ -182,6 +176,8 @@ select option{background:var(--panel2)}
 .banco-exame-del{background:none;border:none;color:var(--warn);cursor:pointer;font-size:13px;padding:2px 4px}
 
 </style>
+<link rel="stylesheet" href="comum.css">
+<script src="comum.js"></script>
 </head>
 <body>
 
@@ -195,8 +191,11 @@ select option{background:var(--panel2)}
   <button class="tbtn" onclick="exportarJSON()">📤 Exportar</button>
   <button class="tbtn" onclick="importarJSON()">📥 Importar</button>
   <div class="sep"></div>
-  <button class="tbtn primary" onclick="gerarPDF()">🖨 Gerar PDF</button>
-  <button class="tbtn" onclick="limparForm()">🗑 Limpar</button>
+  <button class="tbtn primary" onclick="TD.imprimir()" title="Imprimir ou salvar como PDF (Ctrl+P)">🖨 Imprimir / PDF</button>
+  <button class="tbtn" onclick="gerarPDF()" title="Baixar o laudo como PDF em imagem (modo antigo)">📄 Baixar PDF</button>
+  <button class="tbtn" onclick="if(confirm('Apagar todos os dados do laudo atual?')) limparForm()">🗑 Limpar</button>
+  <div class="sep"></div>
+  <button class="tbtn" onclick="TD.abrirConfig()" title="Dados do médico, assinatura e carimbo">⚙ Configurações</button>
   <div class="sep"></div>
   <button class="tbtn" id="btn-drive-connect" onclick="conectarDrive()" title="Conectar ao Google Drive">☁️ Conectar Drive</button>
   <button class="tbtn" id="btn-drive-load" onclick="carregarDoDrive()" title="Carregar banco do Google Drive" style="display:none">☁️ Drive ↓</button>
@@ -369,6 +368,7 @@ select option{background:var(--panel2)}
       <div><div class="lbl">Especialidade</div><input type="text" id="sig-qual" oninput="render()" value="Endocrinologista"></div>
     </div>
     <div class="row"><div><div class="lbl">CRM / RQE (rodapé)</div><input type="text" id="sig-crmrqe" oninput="render()" value="CRM-BA 27.596 / RQE 17.530"></div></div>
+    <div class="td-assinar-row" id="td-assinar-row"><label><input type="checkbox" id="td-assinar" onchange="render()"> Incluir assinatura e carimbo</label><button class="td-link" onclick="TD.abrirConfig()">Configurar</button></div>
   </div>
 </div>
 
@@ -397,7 +397,8 @@ select option{background:var(--panel2)}
     <h2>🗂 Banco de Pacientes</h2>
     <div style="display:flex;gap:8px;margin-bottom:14px">
       <input type="text" id="banco-busca" placeholder="Buscar paciente..." style="flex:1" oninput="renderBanco()">
-      <button class="tbtn" onclick="exportarTodosJSON()">📤 Exportar todos</button>
+      <button class="tbtn" onclick="TD.exportarBanco()" title="Backup de todos os exames">📤 Exportar todos</button>
+      <button class="tbtn" onclick="TD.importarBanco()" title="Restaurar um backup sem duplicar exames">📥 Importar banco</button>
     </div>
     <div id="banco-body"></div>
   </div>
@@ -501,7 +502,8 @@ let linfoIdCount = 0;
    INIT
 ===================================================== */
 function init() {
-  document.getElementById('data').value = new Date().toISOString().split('T')[0];
+  document.getElementById('data').value = TD.hoje();
+  TD.iniciarPagina();
   
   // DESC_LIB
   DESC_LIB.forEach(s => { descState[s.key] = {text: s.def, open: true}; });
@@ -524,7 +526,9 @@ function init() {
     localStorage.removeItem('thyrodimona_open_id');
     const _db = JSON.parse(localStorage.getItem(LS_KEY_UNIFICADO) || '[]');
     const _p = _db.find(x => String(x.id) === String(_openId));
-    if (_p) { patRestore(_p); return; }
+    const _modo = localStorage.getItem('thyrodimona_open_mode');
+    localStorage.removeItem('thyrodimona_open_mode');
+    if (_p) { patRestore(_p); if (_modo === 'copia') TD.virarNovoExame(); else TD.aviso('✏️ Editando o exame salvo. Para um exame de controle, use "Novo a partir deste" no Banco.'); return; }
   }
   // Padrão inicial: tireoide normal
   const conclEl = document.getElementById('concl-text');
@@ -546,6 +550,7 @@ function setTab(n) {
 function toggleChip(el, group) {
   const id = el.dataset.id;
   chipsState[group][id] = !chipsState[group][id];
+  if (group === 'historico') TD.nenhumExclusivo(chipsState.historico, id, el.closest('.chips'));
   el.classList.toggle('on', chipsState[group][id]);
   render();
 }
@@ -843,7 +848,7 @@ function renderNodulos() {
         </div>
         <div><div class="lbl">Polo</div>
           <select onchange="setNod(${n.id},'polo',this.value)">
-            <option>Terço superior</option><option selected>Terço médio</option><option>Terço inferior</option>
+            ${['Terço superior','Terço médio','Terço inferior'].map(p=>`<option ${n.polo===p?'selected':''}>${p}</option>`).join('')}
           </select>
         </div>
         <div><div class="lbl">Local.</div>
@@ -1069,9 +1074,8 @@ function toggleConclChip(el) {
   const id = el.dataset.id;
   conclChipsState[id] = !conclChipsState[id];
   el.classList.toggle('on', conclChipsState[id]);
-  // Sync to textarea
-  const active = CONCL_CHIPS.filter(c=>conclChipsState[c.id]).map(c=>c.l);
-  document.getElementById('concl-text').value = active.map(l => l.endsWith('.')?l:l+'.').join('\n');
+  const chip = CONCL_CHIPS.find(c=>c.id===id);
+  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal');
   render();
 }
 
@@ -1097,11 +1101,11 @@ function render() {
   const data = getVal('data'); const dataBr = data?data.split('-').reverse().join('/'):'—';
   const convenio = getVal('convenio','Particular');
   const solicitante = getVal('solicitante','—');
-  const executante = getVal('executante','DR. GENIUS COSTA');
+  const executante = getVal('executante',TD.config().executante);
   const crmrqe = getVal('crmrqe','');
   const indicacao = getVal('indicacao','');
-  const sigName = getVal('sig-name','DR. GENIUS COSTA');
-  const sigQual = getVal('sig-qual','Médico Radiologista');
+  const sigName = getVal('sig-name',TD.config().nome);
+  const sigQual = getVal('sig-qual',TD.config().qual);
   const sigCrm = getVal('sig-crmrqe','');
   const numEx = getVal('numExame','');
   
@@ -1114,7 +1118,7 @@ function render() {
   const istmoV = g('istmo_esp');
   
   // Histórico
-  const hist = Object.entries(chipsState.historico).filter(([k,v])=>v).map(([k])=>k.replace('ht_','').replace(/_/g,' ')).join(', ')||'Não informado';
+  const histTxt = TD.rotulosChips('chips-historico', chipsState.historico);
   
   // Doppler parênquima
   const dpPar = Object.entries(chipsState.doppler_par).find(([k,v])=>v)?.[0]?.replace('dp_','').replace(/_/g,' ')||'';
@@ -1340,7 +1344,7 @@ function render() {
       <div class="dado-row"><span class="dado-label">Solicitante:</span><span class="dado-val">&nbsp;${solicitante}</span></div>
       <div class="dado-row"><span class="dado-label">Executante:</span><span class="dado-val">&nbsp;${executante}${crmrqe?' — '+crmrqe:''}</span></div>
     </div>
-    ${indicacao ? `<div class="dado-indicacao"><span class="dado-label">Indicação: </span>${indicacao}</div>` : ''}
+    ${(indicacao||histTxt) ? `<div class="dado-indicacao">${indicacao?`<div><span class="dado-label">Indicação: </span>${indicacao}</div>`:''}${histTxt?`<div><span class="dado-label">Histórico: </span>${histTxt}</div>`:''}</div>` : ''}
     </div>
     <hr class="laudo-divider">
     
@@ -1377,6 +1381,7 @@ function render() {
     
     <div class="sig-area">
       <div class="sig-block">
+        ${TD.assinaturaHTML()}
         <div class="sig-line"></div>
         <div class="sig-name">${sigName}</div>
         <div class="sig-qual">${sigQual}</div>
@@ -1576,7 +1581,7 @@ function patSnap() {
   };
 }
 function patRestore(snap) {
-  document._currentPatId = null; // sempre cria novo exame ao abrir do banco
+  document._currentPatId = snap.id || null; // abrir do banco = editar o mesmo exame; "Novo a partir deste" cria outro
   const s = (id,v) => { const el=document.getElementById(id); if(el) el.value=v||''; };
   s('paciente',snap.paciente); s('idade',snap.idade); 
   const sexoEl=document.getElementById('sexo'); if(sexoEl)sexoEl.value=snap.sexo||'F';
@@ -1645,11 +1650,9 @@ function limparForm() {
   document.querySelectorAll('input[type=text],input[type=number],input[type=date],textarea').forEach(el=>{
     if(!['executante','sig-name','sig-qual','crmrqe','sig-crmrqe'].includes(el.id)) el.value='';
   });
-  document.getElementById('crmrqe').value='CRM-BA 27.596 / RQE 17.530';
-  document.getElementById('sig-name').value='DRA. DIMONA MACÊDO';
-  document.getElementById('sig-qual').value='Endocrinologista';
-  document.getElementById('sig-crmrqe').value='CRM-BA 27.596 / RQE 17.530';
-  document.getElementById('data').value=new Date().toISOString().split('T')[0];
+  document._currentPatId = null;
+  TD.iniciarPagina();
+  document.getElementById('data').value=TD.hoje();
   DESC_LIB.forEach(s=>{ descState[s.key]={text:s.def,open:true}; }); manuallyEdited={};
   chipsState={historico:{},doppler_par:{},linfonodos:{},linfo_asp:{}};
   CONCL_CHIPS.forEach(c=>conclChipsState[c.id]=false);
@@ -1718,7 +1721,8 @@ function renderBanco() {
         <span class="banco-exame-tipo">${label}</span>
         <span class="banco-exame-data">${dataBr}</span>
         <span class="banco-exame-conv">${p.convenio || '—'}</span>
-        <button class="banco-exame-btn" onclick="abrirExame('${p.id}','${url}')">📂 Abrir</button>
+        <button class="banco-exame-btn" onclick="abrirExame('${p.id}','${url}')" title="Abrir para revisar ou corrigir este exame">✏️ Abrir</button>
+        <button class="banco-exame-btn" onclick="abrirExame('${p.id}','${url}',true)" title="Criar um exame novo com os dados deste (ex.: controle)">📄 Novo a partir deste</button>
         <button class="banco-exame-del" onclick="deletarExame('${p.id}')">🗑</button>
       </div>`;
     }).join('');
@@ -1737,17 +1741,19 @@ function toggleGrupo(header) {
   exames.classList.toggle('open');
 }
 
-function abrirExame(id, url) {
+function abrirExame(id, url, comoNovo) {
   const db = JSON.parse(localStorage.getItem(LS_KEY_UNIFICADO) || '[]');
   const p = db.find(x => String(x.id) === String(id));
   if (!p) { alert('Exame não encontrado no banco.'); return; }
   // Se for o mesmo tipo de exame, restaurar direto sem recarregar página
   if (p.tipoExame === TIPO_EXAME) {
     patRestore(p);
+    if (comoNovo) TD.virarNovoExame(); else TD.aviso('✏️ Editando o exame salvo. Para um exame de controle, use "Novo a partir deste" no Banco.');
     fecharBanco();
   } else {
     // Outro tipo: salvar ID e redirecionar para o sistema correto
     localStorage.setItem('thyrodimona_open_id', String(id));
+    if (comoNovo) localStorage.setItem('thyrodimona_open_mode', 'copia');
     window.location.href = url;
   }
 }
@@ -1769,6 +1775,9 @@ function deletarExame(id) {
     showToast('🗑️ Exame excluído (Drive não conectado).');
   }
 }
+
+function exportarJSON() { TD.exportarExame('USG_Tireoide_ENCOR'); }
+function importarJSON() { TD.importarExame(TIPO_EXAME); }
 
 function exportarTodosJSON() {
   const db = localStorage.getItem(LS_KEY_UNIFICADO) || '[]';
@@ -1933,6 +1942,8 @@ async function salvarNoDriveQuieto() {
     const resp = await fetch(url, {method, headers: {Authorization: 'Bearer ' + gdriveToken}, body: form});
     if (resp.ok) {
       showToast('✅ Salvo localmente e no Google Drive!');
+    } else {
+      TD.driveFalhou(resp.status);
     }
   } catch(e) {
     showToast('⚠️ Salvo localmente. Erro no Drive: ' + e.message);

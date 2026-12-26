@@ -1,0 +1,53 @@
+/* =====================================================
+   ThyroDimona — estilos comuns aos três laudos
+   (configurações do médico, assinatura/carimbo e impressão)
+===================================================== */
+
+/* Assinatura e carimbo no laudo */
+.td-assinatura{display:block;margin:0 auto;position:relative;pointer-events:none;max-width:none}
+
+/* Linha "Incluir assinatura e carimbo" na aba Conclusão */
+.td-assinar-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 12px;padding:9px 11px;
+  background:var(--panel2);border:1px solid var(--line);border-radius:6px;font-size:13px}
+.td-assinar-row label{display:flex;align-items:center;gap:7px;cursor:pointer;flex:1;min-width:200px}
+.td-assinar-row input{width:16px;height:16px;accent-color:var(--accent)}
+.td-assinar-row .td-aviso{font-size:11px;color:var(--dim)}
+.td-link{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;text-decoration:underline;padding:0}
+
+/* Modal de configurações */
+.td-modal{width:760px}
+.td-modal .td-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-bottom:12px}
+.td-modal .td-grid .full{grid-column:1 / -1}
+.td-modal .td-sub{font-size:12px;color:var(--dim);line-height:1.5;margin:-4px 0 10px}
+.td-modal .td-sig-wrap{display:grid;grid-template-columns:1fr 330px;gap:14px;align-items:start}
+.td-modal .td-sig-preview{background:#fff;border-radius:6px;height:190px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:10px 10px 14px;overflow:hidden;position:relative}
+.td-modal .td-sig-preview .td-pv-img{display:block;margin:0 auto;position:relative}
+.td-modal .td-sig-preview .td-pv-line{border-top:1pt solid #555;width:60mm;max-width:90%;margin:0 auto 3px}
+.td-modal .td-sig-preview .td-pv-nome{font:700 12px 'Calibri','Segoe UI',Arial,sans-serif;color:#000;text-align:center}
+.td-modal .td-sig-preview .td-pv-qual{font:10px 'Calibri','Segoe UI',Arial,sans-serif;color:#555;text-align:center}
+.td-modal .td-sig-preview .td-pv-vazio{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#999;font-size:12px;text-align:center;padding:20px}
+.td-modal .td-slider{margin-bottom:10px}
+.td-modal .td-slider .lbl{display:flex;justify-content:space-between}
+.td-modal .td-slider input[type=range]{width:100%;accent-color:var(--accent)}
+.td-modal .td-acoes{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.td-modal .td-acoes .esq{margin-right:auto}
+.td-modal .td-legal{font-size:11px;color:var(--dim);line-height:1.5;margin-top:12px;padding:9px 11px;border:1px dashed var(--line);border-radius:6px}
+.td-modal .td-legal b{color:var(--ink)}
+@media(max-width:700px){.td-modal .td-grid,.td-modal .td-sig-wrap{grid-template-columns:1fr}}
+
+/* =====================================================
+   IMPRESSÃO NATIVA (Ctrl+P ou botão Imprimir)
+   Só as folhas A4 do laudo vão para o papel.
+===================================================== */
+@media print{
+  @page{size:A4;margin:0}
+  html,body{background:#fff!important;min-height:0!important;margin:0!important;padding:0!important}
+  body>*:not(.main){display:none!important}
+  .main{display:block!important;min-height:0!important}
+  .editor{display:none!important}
+  .preview-pane{display:block!important;background:none!important;padding:0!important;margin:0!important;
+    max-height:none!important;overflow:visible!important;gap:0!important}
+  .a4{box-shadow:none!important;margin:0!important;transform:none!important;break-inside:avoid}
+  .a4 ~ .a4{break-before:page;page-break-before:always}
+  *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+}
