@@ -10,6 +10,7 @@
 
 /* Bloco de assinatura como nos documentos do FLUXUS */
 .td-fluxus{text-align:center;color:#000;font-family:Arial,Helvetica,sans-serif;margin:0 auto}
+.td-fx-rubrica{display:block;position:relative;margin:0 auto;height:auto;z-index:2}
 .td-fx-carimbo{font-size:7.5pt;line-height:1.2}
 .td-fx-nome{font-family:'Times New Roman',Times,serif;font-weight:700;font-style:italic;font-size:10pt;line-height:1.25}
 .td-fx-icp{font-style:italic;font-size:5.8pt;color:#333;margin-top:.2mm}

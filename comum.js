@@ -26,6 +26,8 @@
     carimboCrm: 'CRM-BA 27596 / RQE 17530',
     nomeCompleto: 'DIMONA MACÊDO MARIANO COSTA',
     linhaInferior: 'CRM-BA 27596 · Endocrinologia',
+    rubricaLargura: 24,  // mm: largura da rubrica sobre o carimbo (estilo fluxus)
+    rubricaSobre: 10,    // mm que a rubrica desce sobre o carimbo
     icp: false           // linha "Assinado digitalmente (ICP-Brasil)": só se o PDF for assinado com certificado
   };
 
@@ -37,13 +39,35 @@
       let salvo = {};
       try { salvo = JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}; } catch (e) { salvo = {}; }
       cache = Object.assign({}, PADRAO, salvo);
+      // rubrica guardada no servidor (só existe no site com login); a imagem cadastrada neste navegador tem preferência
+      if (!cache.img && rubricaServidor) cache.img = rubricaServidor;
     }
     return cache;
   }
 
+  /* Rubrica do servidor: o arquivo rubrica.png fica só no servidor com login, nunca no GitHub. */
+  let rubricaServidor = '';
+  fetch('rubrica.png', { cache: 'no-cache', credentials: 'same-origin' })
+    .then(r => (r.ok && (r.headers.get('content-type') || '').startsWith('image/')) ? r.blob() : null)
+    .then(b => {
+      if (!b) return;
+      const leitor = new FileReader();
+      leitor.onload = () => {
+        rubricaServidor = leitor.result;
+        cache = null;
+        if (imgUrl) { URL.revokeObjectURL(imgUrl); imgUrl = null; }
+        const pronto = () => { prepararCheckbox(); if (typeof window.render === 'function') window.render(); };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(pronto, 0)); else pronto();
+      };
+      leitor.readAsDataURL(b);
+    })
+    .catch(() => {});
+
   function salvarConfig(novo) {
     const c = Object.assign({}, config(), novo);
-    localStorage.setItem(CFG_KEY, JSON.stringify(c)); // pode lançar QuotaExceededError
+    const guardar = Object.assign({}, c);
+    if (rubricaServidor && guardar.img === rubricaServidor) guardar.img = ''; // a do servidor não é copiada para o navegador
+    localStorage.setItem(CFG_KEY, JSON.stringify(guardar)); // pode lançar QuotaExceededError
     cache = c;
     if (imgUrl) { URL.revokeObjectURL(imgUrl); imgUrl = null; }
   }
@@ -103,14 +127,17 @@
     const disponivel = c.estilo === 'fluxus' || !!c.img;
     const ligada = chk ? chk.checked : (c.assinarPadrao && disponivel);
     if (!ligada || !disponivel) return '';
-    if (c.estilo === 'fluxus') return blocoFluxus(c);
+    if (c.estilo === 'fluxus') return blocoFluxus(c, urlImagem());
     if (c.ocultarTexto) return `<img class="td-assinatura td-sem-texto" src="${urlImagem()}" alt="" style="width:${c.largura}mm;left:${c.horizontal}mm">`;
     return `<img class="td-assinatura" src="${urlImagem()}" alt="" style="width:${c.largura}mm;left:${c.horizontal}mm;margin-bottom:-${c.sobreposicao}mm">`;
   }
 
   /** Bloco de assinatura igual ao dos documentos do FLUXUS. */
-  function blocoFluxus(c) {
-    return `<div class="td-fluxus td-sem-texto">`
+  function blocoFluxus(c, src) {
+    const rub = (c.img && src)
+      ? `<img class="td-fx-rubrica" src="${src}" alt="" style="width:${c.rubricaLargura}mm;margin-bottom:-${c.rubricaSobre}mm;left:${c.horizontal}mm">`
+      : '';
+    return `<div class="td-fluxus td-sem-texto">` + rub
       + `<div class="td-fx-carimbo">`
       + `<div class="td-fx-nome">${esc(c.carimboNome)}</div>`
       + (c.qual ? `<div>${esc(c.qual)}</div>` : '')
@@ -343,6 +370,25 @@
               <span>Mostrar "Assinado digitalmente (ICP-Brasil)". Ligue só se você for assinar o PDF com o certificado digital depois de gerar.</span>
             </label>
            </div>
+           <div data-grupo="fluxus" style="margin-top:10px">
+            <div class="lbl">Rubrica sobre o carimbo (opcional)</div>
+            <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+              <button class="tbtn primary" data-acao="enviar">✍ Enviar rubrica</button>
+              <button class="tbtn warn" data-acao="remover">Remover rubrica</button>
+            </div>
+            <div class="td-slider">
+              <div class="lbl"><span>Tamanho da rubrica</span><span data-val="rubricaLargura"></span></div>
+              <input type="range" min="12" max="60" step="1" data-campo="rubricaLargura">
+            </div>
+            <div class="td-slider">
+              <div class="lbl"><span>Quanto desce sobre o carimbo</span><span data-val="rubricaSobre"></span></div>
+              <input type="range" min="0" max="30" step="0.5" data-campo="rubricaSobre">
+            </div>
+            <div class="td-slider">
+              <div class="lbl"><span>Deslocamento lateral</span><span data-val="horizontalFx"></span></div>
+              <input type="range" min="-40" max="40" step="1" data-campo="horizontal" data-fx="1">
+            </div>
+           </div>
            <div data-grupo="imagem">
             <p class="td-sub">Assine e carimbe uma folha branca, fotografe ou escaneie bem de frente e envie a imagem aqui. O fundo branco é removido automaticamente.</p>
             <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
@@ -433,7 +479,7 @@
     });
   }
 
-  function q(campo) { return modal.querySelector(`[data-campo="${campo}"]`); }
+  function q(campo) { return modal.querySelector(`[data-campo="${campo}"]:not([data-fx])`); }
 
   /** Remove o fundo claro, recorta as bordas vazias e devolve um PNG transparente. */
   function processarImagem(img, limiar) {
@@ -478,7 +524,14 @@
     modal.querySelectorAll('[data-grupo="imagem"]').forEach(el => { el.style.display = fx ? 'none' : ''; });
     const pvFx = modal.querySelector('.td-pv-fluxus');
     pvFx.style.display = fx ? 'block' : 'none';
-    pvFx.innerHTML = fx ? blocoFluxus(r) : '';
+    pvFx.innerHTML = fx ? blocoFluxus(r, r.img) : '';
+    if (fx) {
+      q('rubricaLargura').value = r.rubricaLargura; q('rubricaSobre').value = r.rubricaSobre;
+      modal.querySelector('[data-campo="horizontal"][data-fx]').value = r.horizontal;
+      modal.querySelector('[data-val="rubricaLargura"]').textContent = r.rubricaLargura + ' mm';
+      modal.querySelector('[data-val="rubricaSobre"]').textContent = r.rubricaSobre + ' mm';
+      modal.querySelector('[data-val="horizontalFx"]').textContent = (r.horizontal > 0 ? '+' : '') + r.horizontal + ' mm';
+    }
     modal.querySelectorAll('.td-pv-img,.td-pv-line,.td-pv-nome,.td-pv-qual,.td-pv-vazio').forEach(el => { if (fx) el.style.display = 'none'; });
     if (fx) return;
     q('largura').value = r.largura; q('sobreposicao').value = r.sobreposicao; q('horizontal').value = r.horizontal;
