@@ -18,7 +18,15 @@
     largura: 55,        // mm
     sobreposicao: 3,    // mm que a imagem desce sobre a linha de assinatura
     horizontal: 0,      // mm (negativo = esquerda)
-    assinarPadrao: true // marcar "Incluir assinatura e carimbo" em todo laudo novo
+    assinarPadrao: true, // marcar "Incluir assinatura e carimbo" em todo laudo novo
+    ocultarTexto: false, // esconder linha, nome e CRM abaixo da imagem (quando a imagem já tem carimbo)
+    // Estilo "como no FLUXUS": carimbo em texto acima da linha, nome completo abaixo
+    estilo: 'fluxus',   // 'fluxus' ou 'imagem'
+    carimboNome: 'Dra. Dimona Macêdo',
+    carimboCrm: 'CRM-BA 27596 / RQE 17530',
+    nomeCompleto: 'DIMONA MACÊDO MARIANO COSTA',
+    linhaInferior: 'CRM-BA 27596 · Endocrinologia',
+    icp: false           // linha "Assinado digitalmente (ICP-Brasil)": só se o PDF for assinado com certificado
   };
 
   let cache = null;
@@ -71,7 +79,7 @@
     const chk = document.getElementById('td-assinar');
     if (!chk) return;
     const c = config();
-    const temImg = !!c.img;
+    const temImg = c.estilo === 'fluxus' || !!c.img;
     chk.disabled = !temImg;
     chk.checked = temImg && c.assinarPadrao;
     const row = document.getElementById('td-assinar-row');
@@ -92,9 +100,26 @@
   function assinaturaHTML() {
     const c = config();
     const chk = document.getElementById('td-assinar');
-    const ligada = chk ? chk.checked : (c.assinarPadrao && !!c.img);
-    if (!ligada || !c.img) return '';
+    const disponivel = c.estilo === 'fluxus' || !!c.img;
+    const ligada = chk ? chk.checked : (c.assinarPadrao && disponivel);
+    if (!ligada || !disponivel) return '';
+    if (c.estilo === 'fluxus') return blocoFluxus(c);
+    if (c.ocultarTexto) return `<img class="td-assinatura td-sem-texto" src="${urlImagem()}" alt="" style="width:${c.largura}mm;left:${c.horizontal}mm">`;
     return `<img class="td-assinatura" src="${urlImagem()}" alt="" style="width:${c.largura}mm;left:${c.horizontal}mm;margin-bottom:-${c.sobreposicao}mm">`;
+  }
+
+  /** Bloco de assinatura igual ao dos documentos do FLUXUS. */
+  function blocoFluxus(c) {
+    return `<div class="td-fluxus td-sem-texto">`
+      + `<div class="td-fx-carimbo">`
+      + `<div class="td-fx-nome">${esc(c.carimboNome)}</div>`
+      + (c.qual ? `<div>${esc(c.qual)}</div>` : '')
+      + (c.carimboCrm ? `<div>${esc(c.carimboCrm)}</div>` : '')
+      + (c.icp ? `<div class="td-fx-icp">Assinado digitalmente (ICP-Brasil) - validar.iti.gov.br</div>` : '')
+      + `</div><div class="td-fx-linha"></div>`
+      + `<div class="td-fx-completo">${esc(c.nomeCompleto)}</div>`
+      + (c.linhaInferior ? `<div class="td-fx-sub">${esc(c.linhaInferior)}</div>` : '')
+      + `</div>`;
   }
 
   /** Data de hoje no fuso do computador (toISOString usa UTC e vira o dia após 21h no Brasil). */
@@ -298,9 +323,28 @@
         </div>
 
         <div class="sec">Assinatura e carimbo</div>
-        <p class="td-sub">Assine e carimbe uma folha branca, fotografe ou escaneie bem de frente e envie a imagem aqui. O fundo branco é removido automaticamente.</p>
+        <div style="margin-bottom:12px"><div class="lbl">Estilo</div>
+          <select data-campo="estilo">
+            <option value="fluxus">Carimbo digital em texto (como no FLUXUS)</option>
+            <option value="imagem">Imagem (rubrica ou carimbo escaneado)</option>
+          </select>
+        </div>
         <div class="td-sig-wrap">
           <div>
+           <div data-grupo="fluxus">
+            <div class="td-grid" style="grid-template-columns:1fr">
+              <div><div class="lbl">Nome no carimbo</div><input type="text" data-campo="carimboNome"></div>
+              <div><div class="lbl">CRM / RQE no carimbo</div><input type="text" data-campo="carimboCrm"></div>
+              <div><div class="lbl">Nome completo (abaixo da linha)</div><input type="text" data-campo="nomeCompleto"></div>
+              <div><div class="lbl">Linha abaixo do nome</div><input type="text" data-campo="linhaInferior"></div>
+            </div>
+            <label style="display:flex;align-items:flex-start;gap:7px;font-size:13px;cursor:pointer;margin-bottom:6px">
+              <input type="checkbox" data-campo="icp" style="width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;margin-top:2px">
+              <span>Mostrar "Assinado digitalmente (ICP-Brasil)". Ligue só se você for assinar o PDF com o certificado digital depois de gerar.</span>
+            </label>
+           </div>
+           <div data-grupo="imagem">
+            <p class="td-sub">Assine e carimbe uma folha branca, fotografe ou escaneie bem de frente e envie a imagem aqui. O fundo branco é removido automaticamente.</p>
             <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
               <button class="tbtn primary" data-acao="enviar">📷 Enviar imagem</button>
               <button class="tbtn warn" data-acao="remover">Remover imagem</button>
@@ -322,10 +366,17 @@
               <div class="lbl"><span>Deslocamento lateral</span><span data-val="horizontal"></span></div>
               <input type="range" min="-50" max="50" step="1" data-campo="horizontal">
             </div>
-            <label style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer">
+           </div>
+           <div>
+            <label style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;margin-top:8px">
               <input type="checkbox" data-campo="assinarPadrao" style="width:16px;height:16px;accent-color:var(--accent)">
               Marcar "Incluir assinatura e carimbo" em todo laudo novo
             </label>
+            <label data-grupo="imagem" style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;margin-top:6px">
+              <input type="checkbox" data-campo="ocultarTexto" style="width:16px;height:16px;accent-color:var(--accent)">
+              A imagem já tem carimbo: esconder linha, nome e CRM abaixo dela
+            </label>
+           </div>
           </div>
           <div>
             <div class="lbl">Prévia</div>
@@ -335,10 +386,11 @@
               <div class="td-pv-nome"></div>
               <div class="td-pv-qual"></div>
               <div class="td-pv-vazio">Nenhuma imagem enviada</div>
+              <div class="td-pv-fluxus"></div>
             </div>
           </div>
         </div>
-        <div class="td-legal"><b>Importante:</b> a imagem da assinatura serve para o laudo impresso em papel. Ela fica só neste navegador e não vai para o GitHub. Um PDF enviado por e-mail ou WhatsApp só tem validade legal com assinatura digital ICP-Brasil (certificado digital), aplicada depois de gerar o PDF.</div>
+        <div class="td-legal"><b>Importante:</b> estas configurações ficam só neste navegador e não vão para o GitHub. Um PDF enviado por e-mail ou WhatsApp só tem validade legal com assinatura digital ICP-Brasil (certificado digital), aplicada depois de gerar o PDF, como no FLUXUS.</div>
         <div class="td-acoes">
           <button class="tbtn esq" data-acao="fechar">Cancelar</button>
           <button class="tbtn primary" data-acao="salvar">💾 Salvar configurações</button>
@@ -419,9 +471,20 @@
 
   function atualizarPrevia() {
     const r = rascunho;
-    ['nome', 'qual', 'crm', 'executante'].forEach(k => { if (document.activeElement !== q(k)) q(k).value = r[k] || ''; });
+    ['nome', 'qual', 'crm', 'executante', 'carimboNome', 'carimboCrm', 'nomeCompleto', 'linhaInferior'].forEach(k => { if (document.activeElement !== q(k)) q(k).value = r[k] || ''; });
+    q('estilo').value = r.estilo; q('icp').checked = !!r.icp;
+    const fx = r.estilo === 'fluxus';
+    modal.querySelectorAll('[data-grupo="fluxus"]').forEach(el => { el.style.display = fx ? '' : 'none'; });
+    modal.querySelectorAll('[data-grupo="imagem"]').forEach(el => { el.style.display = fx ? 'none' : ''; });
+    const pvFx = modal.querySelector('.td-pv-fluxus');
+    pvFx.style.display = fx ? 'block' : 'none';
+    pvFx.innerHTML = fx ? blocoFluxus(r) : '';
+    modal.querySelectorAll('.td-pv-img,.td-pv-line,.td-pv-nome,.td-pv-qual,.td-pv-vazio').forEach(el => { if (fx) el.style.display = 'none'; });
+    if (fx) return;
     q('largura').value = r.largura; q('sobreposicao').value = r.sobreposicao; q('horizontal').value = r.horizontal;
     q('assinarPadrao').checked = !!r.assinarPadrao;
+    q('ocultarTexto').checked = !!r.ocultarTexto;
+    modal.querySelectorAll('.td-pv-line,.td-pv-nome,.td-pv-qual').forEach(el => { el.style.display = (r.ocultarTexto && r.img) ? 'none' : ''; });
     modal.querySelector('[data-val="largura"]').textContent = r.largura + ' mm';
     modal.querySelector('[data-val="sobreposicao"]').textContent = r.sobreposicao + ' mm';
     modal.querySelector('[data-val="horizontal"]').textContent = (r.horizontal > 0 ? '+' : '') + r.horizontal + ' mm';
@@ -433,7 +496,7 @@
       pv.src = r.img;
       pv.style.width = r.largura + 'mm';
       pv.style.left = r.horizontal + 'mm';
-      pv.style.marginBottom = '-' + r.sobreposicao + 'mm';
+      pv.style.marginBottom = r.ocultarTexto ? '0' : '-' + r.sobreposicao + 'mm';
     }
     modal.querySelector('.td-pv-vazio').style.display = r.img ? 'none' : 'flex';
     modal.querySelector('.td-pv-nome').textContent = r.nome || '';

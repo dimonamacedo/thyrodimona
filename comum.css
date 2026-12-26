@@ -5,6 +5,18 @@
 
 /* Assinatura e carimbo no laudo */
 .td-assinatura{display:block;margin:0 auto;position:relative;pointer-events:none;max-width:none}
+/* Imagem com carimbo: esconde a linha, o nome e o CRM que viriam abaixo */
+.td-sem-texto ~ .sig-line,.td-sem-texto ~ .sig-name,.td-sem-texto ~ .sig-qual{display:none!important}
+
+/* Bloco de assinatura como nos documentos do FLUXUS */
+.td-fluxus{text-align:center;color:#000;font-family:Arial,Helvetica,sans-serif;margin:0 auto}
+.td-fx-carimbo{font-size:7.5pt;line-height:1.2}
+.td-fx-nome{font-family:'Times New Roman',Times,serif;font-weight:700;font-style:italic;font-size:10pt;line-height:1.25}
+.td-fx-icp{font-style:italic;font-size:5.8pt;color:#333;margin-top:.2mm}
+.td-fx-linha{border-top:.6pt solid #000;width:85mm;margin:.4mm auto 1.6mm}
+.td-fx-completo{font-weight:700;font-size:10pt;letter-spacing:.2px}
+.td-fx-sub{font-size:9pt;color:#777;margin-top:.4mm}
+.td-modal .td-pv-fluxus{width:100%;padding-bottom:6px}
 
 /* Linha "Incluir assinatura e carimbo" na aba Conclusão */
 .td-assinar-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 12px;padding:9px 11px;
