@@ -225,3 +225,6 @@ html[data-tema="claro"] .td-toast,html[data-tema="claro"] .td-rascunho{box-shado
 select#sexo:invalid{border-color:#e05252;box-shadow:0 0 0 1px #e05252;color:#e05252}
 select#sexo option{color:var(--ink)}
 .td-falta{color:#c00;font-weight:700}
+
+/* Ícone do sistema ao lado do nome, na barra de cima */
+.topbar .brand-ico{width:30px;height:30px;flex-shrink:0;margin-right:8px;display:block}
