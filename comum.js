@@ -174,11 +174,9 @@
   }
 
   /* ---------- Avisos ---------- */
-  function aviso(msg) {
-    // Durante o carregamento a função showToast (definida mais abaixo na página) ainda não existe
-    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', () => aviso(msg)); return; }
-    if (typeof window.showToast === 'function') window.showToast(msg);
-    else alert(msg);
+  function aviso(msg, tipo) {
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', () => aviso(msg, tipo)); return; }
+    toast(msg, tipo);
   }
 
   /* ---------- Google Drive: falha ao salvar ---------- */
@@ -258,7 +256,7 @@
       const r = new FileReader();
       r.onload = ev => {
         let snap;
-        try { snap = JSON.parse(ev.target.result); } catch (x) { alert('Arquivo inválido.'); return; }
+        try { snap = JSON.parse(ev.target.result); } catch (x) { erro('Arquivo inválido.'); return; }
         if (Array.isArray(snap)) { mesclarBanco(snap); return; }
         if (snap.tipoExame && tipoEsperado && snap.tipoExame !== tipoEsperado &&
             !confirm('Este arquivo é de outro tipo de exame. Abrir mesmo assim?')) return;
@@ -276,7 +274,7 @@
   /** Junta exames de um backup ao banco deste navegador, sem duplicar (mesmo id = fica o mais recente). */
   function mesclarBanco(lista) {
     const validos = lista.filter(x => x && typeof x === 'object' && x.id != null);
-    if (!validos.length) { alert('Nenhum exame encontrado neste arquivo.'); return; }
+    if (!validos.length) { erro('Nenhum exame encontrado neste arquivo.'); return; }
     let local;
     try { local = JSON.parse(localStorage.getItem(BANCO_KEY) || '[]'); } catch (e) { local = []; }
     const porId = new Map(local.map(x => [String(x.id), x]));
@@ -295,10 +293,10 @@
           if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
           aviso(`📥 Backup importado no servidor: ${r.novos || 0} novo(s), ${r.atualizados || 0} atualizado(s).`);
         }))
-        .catch(() => alert('Sem conexão com o servidor agora. Tente importar de novo em instantes.'));
+        .catch(() => erro('Sem conexão com o servidor agora. Tente importar de novo em instantes.'));
       return;
     }
-    if (!gravarBanco(Array.from(porId.values()))) { alert('Não foi possível importar: o espaço do navegador está cheio.'); return; }
+    if (!gravarBanco(Array.from(porId.values()))) { erro('Não foi possível importar: o espaço do navegador está cheio.'); return; }
     if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
     aviso(`📥 Banco importado: ${novos} novo(s), ${atualizados} atualizado(s). Total: ${porId.size} exame(s).`);
   }
@@ -320,7 +318,7 @@
       const r = new FileReader();
       r.onload = ev => {
         let dados;
-        try { dados = JSON.parse(ev.target.result); } catch (x) { alert('Arquivo inválido.'); return; }
+        try { dados = JSON.parse(ev.target.result); } catch (x) { erro('Arquivo inválido.'); return; }
         if (!Array.isArray(dados)) dados = [dados]; // aceita também um exame avulso
         mesclarBanco(dados);
       };
@@ -481,7 +479,7 @@
       leitor.onload = ev => {
         const img = new Image();
         img.onload = () => { original = img; rascunho.img = processarImagem(img, +q('limiar').value); atualizarPrevia(); };
-        img.onerror = () => alert('Não consegui abrir esta imagem. Tente JPG ou PNG.');
+        img.onerror = () => erro('Não consegui abrir esta imagem. Tente JPG ou PNG.');
         img.src = ev.target.result;
       };
       leitor.readAsDataURL(f);
@@ -579,7 +577,7 @@
     try {
       salvarConfig(rascunho);
     } catch (e) {
-      alert('Não foi possível salvar: o espaço do navegador está cheio. Tente uma imagem menor.');
+      erro('Não foi possível salvar: o espaço do navegador está cheio. Tente uma imagem menor.');
       return;
     }
     fecharConfig();
@@ -662,12 +660,13 @@
 
   /** Salva um exame (chamado pelo botão Salvar das telas). */
   async function salvarExame(snap) {
+    marcarLimpo();
     const db = lerBanco();
     const i = db.findIndex(p => String(p.id) === String(snap.id));
     if (i >= 0) db[i] = snap; else db.push(snap);
     const coube = gravarBanco(db);
     if (servidor === false) {
-      if (!coube) alert('Não foi possível salvar: o espaço deste navegador está cheio. Exporte um backup pelo Banco.');
+      if (!coube) erro('Não foi possível salvar: o espaço deste navegador está cheio. Exporte um backup pelo Banco.');
       else aviso('✅ Exame salvo neste navegador: ' + snap.paciente);
       return;
     }
@@ -681,7 +680,7 @@
         const db2 = lerBanco().filter(e => String(e.id) !== id);
         if (r.exame) db2.push(r.exame);
         gravarBanco(db2);
-        alert(r.excluido
+        erro(r.excluido
           ? 'Este exame foi para a Lixeira em outro computador depois desta edição, então não foi salvo. Para recuperá-lo: Banco → Lixeira → Restaurar.'
           : 'Este exame foi alterado em outro computador depois que você o abriu, e a versão de lá foi mantida. A sua cópia ficou guardada no histórico do servidor. Abra o exame de novo pelo Banco para ver a versão atual.');
         return;
@@ -716,7 +715,7 @@
   /* Lixeira */
   let modalLixeira = null;
   async function abrirLixeira() {
-    if (servidor !== true) { alert('A Lixeira existe só no site com login (laudos.dradimonamacedo.com.br).'); return; }
+    if (servidor !== true) { erro('A Lixeira existe só no site com login (laudos.dradimonamacedo.com.br).'); return; }
     if (!modalLixeira) {
       modalLixeira = document.createElement('div');
       modalLixeira.className = 'modal-overlay'; modalLixeira.id = 'td-modal-lixeira';
@@ -736,7 +735,7 @@
           aviso('↩ Exame restaurado. Ele voltou para o Banco.');
           desenharLixeira();
           if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
-        } catch (err) { b.disabled = false; b.textContent = '↩ Restaurar'; alert('Não foi possível restaurar agora. Tente de novo.'); }
+        } catch (err) { b.disabled = false; b.textContent = '↩ Restaurar'; erro('Não foi possível restaurar agora. Tente de novo.'); }
       });
     }
     modalLixeira.classList.add('open');
@@ -769,30 +768,30 @@
     });
   }
   function trazerDoDrive() {
-    if (servidor !== true) { alert('Disponível só no site com login (laudos.dradimonamacedo.com.br).'); return; }
+    if (servidor !== true) { erro('Disponível só no site com login (laudos.dradimonamacedo.com.br).'); return; }
     if (!(window.google && google.accounts && google.accounts.oauth2)) {
-      carregarGoogle().then(() => aviso('Pronto. Clique em "Trazer do Google Drive" de novo.')).catch(() => alert('Não consegui falar com o Google. Verifique a internet.'));
+      carregarGoogle().then(() => aviso('Pronto. Clique em "Trazer do Google Drive" de novo.')).catch(() => erro('Não consegui falar com o Google. Verifique a internet.'));
       return;
     }
     const cliente = google.accounts.oauth2.initTokenClient({
       client_id: GD_CLIENTE, scope: 'https://www.googleapis.com/auth/drive.appdata',
       callback: async resp => {
-        if (resp.error) { alert('O Google não autorizou: ' + resp.error); return; }
+        if (resp.error) { erro('O Google não autorizou: ' + resp.error); return; }
         const cab = { Authorization: 'Bearer ' + resp.access_token };
         try {
           aviso('☁ Lendo os exames do Google Drive…');
           const l = await (await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=' + encodeURIComponent(`name="${GD_ARQUIVO}"`), { headers: cab })).json();
           const f = l.files && l.files[0];
-          if (!f) { alert('Não há exames guardados no Google Drive desta conta.'); return; }
+          if (!f) { erro('Não há exames guardados no Google Drive desta conta.'); return; }
           const lista = await (await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: cab })).json();
-          if (!Array.isArray(lista)) { alert('O arquivo do Google Drive não tem o formato esperado.'); return; }
+          if (!Array.isArray(lista)) { erro('O arquivo do Google Drive não tem o formato esperado.'); return; }
           const est = await chamar('POST', 'api/sincronizar', { exames: lista, origem: 'importacao' });
           const r = est.resultado || {};
           localStorage.setItem('thyrodimona_drive_trazido', new Date().toISOString());
           await sincronizar();
           if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
-          alert(`Google Drive: ${lista.length} exame(s) lidos.\n• ${r.novos || 0} novo(s) no servidor\n• ${r.atualizados || 0} atualizado(s) (versão do Drive era mais nova)\n• ${lista.length - (r.novos || 0) - (r.atualizados || 0)} já estavam no servidor\n\nO arquivo no Drive não foi apagado.`);
-        } catch (e) { alert('Não foi possível trazer do Google Drive agora: ' + e.message); }
+          aviso(`Google Drive: ${lista.length} exame(s) lidos.\n• ${r.novos || 0} novo(s) no servidor\n• ${r.atualizados || 0} atualizado(s) (versão do Drive era mais nova)\n• ${lista.length - (r.novos || 0) - (r.atualizados || 0)} já estavam no servidor\n\nO arquivo no Drive não foi apagado.`);
+        } catch (e) { erro('Não foi possível trazer do Google Drive agora: ' + e.message); }
       }
     });
     cliente.requestAccessToken({ prompt: '' });
@@ -1057,12 +1056,232 @@
   }
   const comparacao = { configurar: configurarComparacao, atualizar: atualizarComparacao, estado: estadoComparacao, restaurar: restaurarComparacao, laudoHTML: laudoComparacaoHTML };
 
+  /* ---------- Fase 4: telas, banco, avisos, rascunho, tema e zoom da prévia ---------- */
+  const TELAS = {
+    tireoide_doppler: { rotulo: '🫀 USG Tireoide com Doppler', curto: 'Tireoide com Doppler', url: 'ThyroDimona_ENCOR_1.html' },
+    tireoide_sem_doppler: { rotulo: '🔬 USG Tireoide sem Doppler', curto: 'Tireoide sem Doppler', url: 'ThyroDimona_ENCOR_1.html?tipo=sem-doppler' },
+    cervical: { rotulo: '🔍 USG Cervical', curto: 'Cervical', url: 'ThyroDimona_ENCOR_Cervical_16.html' }
+  };
+  let tela = null;      // { tipo, snap, restaurar } da página aberta
+  let saindo = false;   // navegação pedida pelo próprio sistema (não perguntar de novo)
+
+  /* Avisos discretos (no lugar das janelas que travam a tela) */
+  function toast(msg, tipo) {
+    let t = document.getElementById('td-toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'td-toast'; t.setAttribute('role', 'status');
+      t.addEventListener('click', () => t.classList.remove('td-toast-on'));
+      document.body.appendChild(t);
+    }
+    t.className = 'td-toast' + (tipo === 'erro' ? ' td-toast-erro' : '');
+    t.textContent = msg;
+    void t.offsetWidth;
+    t.classList.add('td-toast-on');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('td-toast-on'), Math.max(tipo === 'erro' ? 6000 : 3500, String(msg).length * 55));
+  }
+  function erro(msg) { aviso(msg, 'erro'); }
+  window.showToast = msg => aviso(msg);
+
+  /* Banco de exames (o mesmo modal nas três telas) */
+  function abrirBanco() {
+    const m = document.getElementById('modal-banco');
+    if (!m) return;
+    m.classList.add('open');
+    renderBanco();
+    const busca = document.getElementById('banco-busca'); if (busca) busca.focus();
+    sincronizar().then(() => { if (m.classList.contains('open')) renderBanco(); });
+  }
+  function fecharBanco() { const m = document.getElementById('modal-banco'); if (m) m.classList.remove('open'); }
+  function renderBanco() {
+    const body = document.getElementById('banco-body');
+    if (!body) return;
+    const busca = chaveNome((document.getElementById('banco-busca') || {}).value || '');
+    const db = lerBanco().filter(p => !busca || busca.split(' ').every(w => chaveNome(p.paciente).includes(w)));
+    if (!db.length) { body.innerHTML = '<div style="text-align:center;color:var(--dim);padding:24px">Nenhum paciente encontrado.</div>'; return; }
+    const grupos = {};
+    db.forEach(p => { const k = chaveNome(p.paciente) || 'sem nome'; (grupos[k] = grupos[k] || []).push(p); });
+    const quando = p => p.data || p.savedAt || '';
+    Object.values(grupos).forEach(arr => arr.sort((a, b) => quando(b).localeCompare(quando(a))));
+    const ordem = Object.values(grupos).sort((a, b) => quando(b[0]).localeCompare(quando(a[0])));
+    body.innerHTML = ordem.map(exames => {
+      const linhas = exames.map(p => {
+        const t = TELAS[p.tipoExame || 'tireoide_doppler'];
+        const id = esc(p.id);
+        return `<div class="banco-exame-row">
+          <span class="banco-exame-tipo">${t ? t.rotulo : esc(p.tipoExame)}</span>
+          <span class="banco-exame-data">${p.data ? esc(p.data.split('-').reverse().join('/')) : '—'}</span>
+          <span class="banco-exame-conv">${esc(p.convenio || '—')}</span>
+          <button class="banco-exame-btn" onclick="TD.abrirExame('${id}')" title="Abrir para revisar ou corrigir este exame">✏️ Abrir</button>
+          <button class="banco-exame-btn" onclick="TD.abrirExame('${id}',true)" title="Criar um exame novo com os dados deste (ex.: controle)">📄 Novo a partir deste</button>
+          <button class="banco-exame-del" onclick="TD.excluirDoBanco('${id}')" title="Mover para a Lixeira">🗑</button>
+        </div>`;
+      }).join('');
+      return `<div class="banco-group">
+        <div class="banco-group-header" onclick="this.nextElementSibling.classList.toggle('open')">
+          <span class="banco-group-name">${esc((exames[0].paciente || 'Sem nome').trim())}</span>
+          <span class="banco-group-count">${exames.length} exame(s)</span>
+        </div>
+        <div class="banco-group-exames open">${linhas}</div>
+      </div>`;
+    }).join('');
+  }
+  function irPara(url) { saindo = true; location.href = url; }
+  function abrirExame(id, comoNovo) {
+    const p = lerBanco().find(x => String(x.id) === String(id));
+    if (!p) { erro('Exame não encontrado no banco.'); return; }
+    if (!podeSair()) return;
+    const tipo = p.tipoExame || 'tireoide_doppler';
+    if (tela && tipo === tela.tipo) {
+      tela.restaurar(p);
+      marcarLimpo();
+      if (comoNovo) virarNovoExame(); else aviso('✏️ Editando o exame salvo. Para um exame de controle, use "Novo a partir deste" no Banco.');
+      fecharBanco();
+    } else {
+      localStorage.setItem('thyrodimona_open_id', String(id));
+      if (comoNovo) localStorage.setItem('thyrodimona_open_mode', 'copia');
+      irPara((TELAS[tipo] || {}).url || location.href);
+    }
+  }
+  function excluirDoBanco(id) {
+    if (!confirm('Mover este exame para a Lixeira? Dá para recuperar depois pelo Banco → Lixeira.')) return;
+    excluirExame(id).then(() => renderBanco());
+    renderBanco();
+  }
+
+  /* Rascunho automático e aviso de alterações não salvas */
+  const RASCUNHO_KEY = () => 'thyrodimona_rascunho_' + (tela ? tela.tipo : '');
+  let base = null, ofertaPendente = false;
+  function estadoAtual() {
+    const s = tela.snap();
+    ['comparacao', 'sigName', 'sigQual', 'sigCrm'].forEach(k => delete s[k]);
+    return JSON.stringify(s);
+  }
+  function sujo() { try { return !!tela && base !== null && estadoAtual() !== base; } catch (e) { return false; } }
+  function marcarLimpo() {
+    if (!tela) return;
+    try { base = estadoAtual(); } catch (e) { /* tela ainda montando */ }
+    if (!ofertaPendente) localStorage.removeItem(RASCUNHO_KEY());
+  }
+  function podeSair() {
+    if (!sujo()) return true;
+    if (!confirm('Este laudo tem alterações não salvas. Descartar e continuar?')) return false;
+    localStorage.removeItem(RASCUNHO_KEY()); // descartado de propósito: não oferecer de novo
+    return true;
+  }
+  function guardarRascunho() {
+    if (!tela || saindo || ofertaPendente || !sujo()) return;
+    try { localStorage.setItem(RASCUNHO_KEY(), JSON.stringify({ snap: tela.snap(), em: Date.now() })); } catch (e) { /* sem espaço: segue */ }
+  }
+  function oferecerRascunho(r) {
+    ofertaPendente = true;
+    const d = new Date(r.em);
+    const quando = d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const div = document.createElement('div');
+    div.className = 'td-rascunho';
+    div.innerHTML = `<div>📝 Há um laudo não salvo${r.snap.paciente ? ' de <b>' + esc(r.snap.paciente) + '</b>' : ''} (${quando}).</div>
+      <button class="tbtn primary" data-r="sim">Recuperar</button><button class="tbtn" data-r="nao">Descartar</button>`;
+    div.addEventListener('click', e => {
+      const a = e.target.dataset.r; if (!a) return;
+      ofertaPendente = false; div.remove();
+      if (a === 'sim') { tela.restaurar(r.snap); aviso('📝 Rascunho recuperado. Lembre de salvar.'); }
+      else localStorage.removeItem(RASCUNHO_KEY());
+    });
+    document.body.appendChild(div);
+  }
+  function iniciarRascunho() {
+    let r = null;
+    try { r = JSON.parse(localStorage.getItem(RASCUNHO_KEY()) || 'null'); } catch (e) { r = null; }
+    marcarLimpo();
+    if (r && r.snap && Date.now() - r.em < 7 * 864e5) {
+      const s = Object.assign({}, r.snap); ['comparacao', 'sigName', 'sigQual', 'sigCrm'].forEach(k => delete s[k]);
+      if (JSON.stringify(s) !== base) oferecerRascunho(r);
+    }
+    if (!ofertaPendente) localStorage.removeItem(RASCUNHO_KEY());
+    setInterval(guardarRascunho, 4000);
+    window.addEventListener('beforeunload', e => {
+      if (saindo || !sujo()) return;
+      guardarRascunho();
+      e.preventDefault(); e.returnValue = '';
+    });
+  }
+
+  /* Tema claro ou escuro (vale para todas as telas deste navegador) */
+  const TEMA_KEY = 'thyrodimona_tema';
+  document.documentElement.dataset.tema = localStorage.getItem(TEMA_KEY) || 'escuro';
+  function alternarTema() {
+    const novo = document.documentElement.dataset.tema === 'claro' ? 'escuro' : 'claro';
+    document.documentElement.dataset.tema = novo;
+    localStorage.setItem(TEMA_KEY, novo);
+  }
+
+  /* Zoom da prévia: "Ajustar" cabe a folha na largura da tela */
+  const ZOOM_KEY = 'thyrodimona_zoom';
+  function aplicarZoom() {
+    const pane = document.getElementById('preview-pane');
+    if (!pane) return;
+    const modo = localStorage.getItem(ZOOM_KEY) || 'ajustar';
+    const folha = 210 * 96 / 25.4;
+    let z = modo === 'ajustar' ? (pane.clientWidth - 40) / folha : parseFloat(modo);
+    z = Math.max(0.35, Math.min(modo === 'ajustar' ? 1 : 2, z || 1));
+    pane.style.setProperty('--zoom', z.toFixed(3));
+    const v = pane.querySelector('[data-z="v"]'); if (v) v.textContent = Math.round(z * 100) + '%';
+    const f = pane.querySelector('[data-z="fit"]'); if (f) f.classList.toggle('on', modo === 'ajustar');
+  }
+  function montarZoom() {
+    const pane = document.getElementById('preview-pane');
+    if (!pane || pane.querySelector('.td-zoom')) return;
+    const barra = document.createElement('div');
+    barra.className = 'td-zoom';
+    barra.innerHTML = '<button data-z="-" title="Diminuir">−</button><span data-z="v">100%</span><button data-z="+" title="Aumentar">+</button><button data-z="fit" title="Caber na largura da tela">Ajustar</button>';
+    barra.addEventListener('click', e => {
+      const z = e.target.dataset.z; if (!z || z === 'v') return;
+      const atual = parseFloat(pane.style.getPropertyValue('--zoom')) || 1;
+      localStorage.setItem(ZOOM_KEY, z === 'fit' ? 'ajustar' : String(Math.round((atual + (z === '+' ? 0.1 : -0.1)) * 10) / 10));
+      aplicarZoom();
+    });
+    pane.prepend(barra);
+    aplicarZoom();
+    window.addEventListener('resize', aplicarZoom);
+  }
+
+  /* Topo: escolher o tipo de exame sem voltar à página inicial */
+  function montarTopo() {
+    const sel = document.getElementById('td-tipo-exame');
+    if (sel && tela) {
+      sel.innerHTML = Object.entries(TELAS).map(([k, t]) => `<option value="${k}" ${k === tela.tipo ? 'selected' : ''}>${t.curto}</option>`).join('');
+      sel.addEventListener('change', () => {
+        if (sel.value === tela.tipo) return;
+        if (!podeSair()) { sel.value = tela.tipo; return; }
+        irPara(TELAS[sel.value].url);
+      });
+    }
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (typeof window.salvarPaciente === 'function') window.salvarPaciente();
+      }
+    });
+    const m = document.getElementById('modal-banco');
+    if (m) m.addEventListener('click', e => { if (e.target === m) fecharBanco(); });
+  }
+
+  /** Chamada por cada tela depois do init(). */
+  function registrarTela(t) {
+    tela = t;
+    montarTopo();
+    montarZoom();
+    iniciarRascunho();
+  }
+
   /* ---------- API pública ---------- */
   window.TD = {
     config, iniciarPagina, assinaturaHTML, imprimir, abrirConfig, hoje, virarNovoExame,
     driveFalhou, nenhumExclusivo, rotulosChips, alternarLinhaConclusao,
     exportarExame, importarExame, importarBanco, exportarBanco, mesclarBanco, aviso,
     salvarExame, excluirExame, sincronizar, abrirLixeira, trazerDoDrive, chaveNome,
-    tirads, alternarFoco, focosSel, FOCOS, comparacao, esc
+    tirads, alternarFoco, focosSel, FOCOS, comparacao, esc,
+    erro, registrarTela, marcarLimpo, abrirBanco, fecharBanco, renderBanco, abrirExame, excluirDoBanco, alternarTema, TELAS
   };
 })();

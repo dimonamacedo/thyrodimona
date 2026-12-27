@@ -81,3 +81,55 @@
 .td-comp-chk{display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer}
 .td-comp-laudo{font-size:10pt;color:#000;line-height:1.4;text-align:justify}
 .td-comp-laudo p{margin:0 0 1.2mm}
+
+/* ---------- Fase 4: barra, avisos, rascunho, zoom, letras e tema ---------- */
+.topbar .td-espaco{flex:1}
+.topbar .td-tipo{width:auto;min-width:170px;padding:6px 8px;font-size:13px;font-weight:600;color:var(--accent);background:var(--chip);cursor:pointer}
+.tbtn.warn:hover{background:var(--warn);color:#fff}
+.tbtn.primary{font-weight:600}
+
+/* letras maiores na tela de edição (o laudo não muda) */
+.editor .lbl{font-size:12px}
+.editor .sec-minor{font-size:11px}
+.editor .chip{font-size:13px}
+.editor .concl-chip{font-size:12.5px}
+.editor .tab{font-size:13px}
+.editor .tirads-conduta{font-size:12px}
+
+/* avisos */
+.td-toast{position:fixed;bottom:24px;right:24px;max-width:440px;background:var(--panel2,#1d2630);border:1px solid var(--accent,#3fb6a8);color:var(--ink,#e8edf2);padding:12px 18px;border-radius:8px;font-size:13.5px;line-height:1.45;white-space:pre-line;z-index:10000;box-shadow:0 6px 20px #0006;opacity:0;transform:translateY(8px);transition:opacity .3s,transform .3s;pointer-events:none;cursor:pointer}
+.td-toast.td-toast-on{opacity:1;transform:none;pointer-events:auto}
+.td-toast.td-toast-erro{border-color:var(--warn,#e8554e);border-left-width:5px}
+
+/* rascunho recuperável */
+.td-rascunho{position:fixed;left:24px;bottom:24px;z-index:10001;display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:560px;background:var(--panel2,#1d2630);border:1px solid var(--accent,#3fb6a8);border-left-width:5px;color:var(--ink,#e8edf2);padding:12px 14px;border-radius:8px;font-size:13.5px;box-shadow:0 6px 20px #0006}
+.td-rascunho > div{flex:1 1 260px}
+
+/* zoom da prévia */
+.td-zoom{position:sticky;top:0;z-index:5;align-self:flex-end;display:flex;align-items:center;gap:2px;background:#1d2630e6;border:1px solid #2a3642;border-radius:6px;padding:3px;margin-bottom:-12px}
+.td-zoom button{background:transparent;border:none;color:#e8edf2;cursor:pointer;font-size:13px;padding:4px 9px;border-radius:4px}
+.td-zoom button:hover{background:#2a3642}
+.td-zoom button.on{color:#3fb6a8;font-weight:700}
+.td-zoom span{color:#9aa9b8;font-size:12px;min-width:42px;text-align:center}
+.preview-pane .a4{transform:scale(var(--zoom,1));transform-origin:top center;
+  margin:0 calc(105mm * (var(--zoom,1) - 1)) calc(297mm * (var(--zoom,1) - 1))}
+@media print{.td-zoom,.td-toast,.td-rascunho{display:none!important}}
+
+/* tema claro */
+html[data-tema="claro"]{
+  --bg:#eef1f4;--panel:#ffffff;--panel2:#f6f8fa;--line:#d3dae1;
+  --ink:#1b2530;--dim:#5a6876;--accent:#1f8a7e;--accent-d:#2a8478;
+  --warn:#c9302c;--calc:#2f6390;--chip:#eef2f5;--chip-on:#2a8478}
+html[data-tema="claro"] .preview-pane{background:#c9cfd5}
+html[data-tema="claro"] .chip.on,html[data-tema="claro"] .concl-chip.on{color:#fff}
+html[data-tema="claro"] .tbtn.primary{color:#fff}
+html[data-tema="claro"] .tbtn.warn{background:#fdecec}
+html[data-tema="claro"] .tr-1,html[data-tema="claro"] .tr-2{background:#e4f6ea}
+html[data-tema="claro"] .tr-3{background:#fdf1dc}
+html[data-tema="claro"] .tr-4{background:#fde8d8}
+html[data-tema="claro"] .tr-5{background:#fbe1df}
+html[data-tema="claro"] .td-comp-st{background:#e3e8ed;color:#1b2530}
+html[data-tema="claro"] .td-st-crescimento{background:#fbe1df;color:#9b1c16}
+html[data-tema="claro"] .td-st-reducao,html[data-tema="claro"] .td-st-estavel{background:#e4f6ea;color:#1d6b38}
+html[data-tema="claro"] .td-st-novo{background:#fdf1dc;color:#8a5a00}
+html[data-tema="claro"] .td-toast,html[data-tema="claro"] .td-rascunho{box-shadow:0 6px 20px #0003}
