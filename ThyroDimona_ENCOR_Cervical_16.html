@@ -129,7 +129,7 @@ select option{background:var(--panel2)}
     <div class="row"><div><div class="lbl">Nome do Paciente</div><input type="text" id="paciente" oninput="render()" placeholder="Nome completo"></div></div>
     <div class="row c3">
       <div><div class="lbl">Idade</div><input type="text" id="idade" oninput="render()" placeholder="Ex: 42"></div>
-      <div><div class="lbl">Sexo</div><select id="sexo" onchange="render()"><option value="F">Feminino</option><option value="M">Masculino</option></select></div>
+      <div><div class="lbl">Sexo</div><select id="sexo" required onchange="render()"><option value="">Selecionar</option><option value="F">Feminino</option><option value="M">Masculino</option></select></div>
       <div><div class="lbl">Data</div><input type="date" id="data" oninput="render()"></div>
     </div>
     <div class="row">
@@ -1167,7 +1167,7 @@ function render() {
   }
   const paciente  = getVal('paciente','—');
   const idade     = getVal('idade','—');
-  const sexo      = getVal('sexo','F')==='F'?'Feminino':'Masculino';
+  const sexo      = ({F:'Feminino',M:'Masculino'})[getVal('sexo','')] || '<span class="td-falta">SEXO NÃO SELECIONADO</span>';
   const data      = getVal('data'); const dataBr = data?data.split('-').reverse().join('/'):'—';
   const convenio  = getVal('convenio','Particular');
   const solicitante = getVal('solicitante','—');
@@ -1534,7 +1534,7 @@ function patSnap() {
   return {
     id: (document._currentPatId || null),
     tipoExame: TIPO_EXAME,
-    paciente:getVal('paciente'), idade:getVal('idade'), sexo:getVal('sexo','F'),
+    paciente:getVal('paciente'), idade:getVal('idade'), sexo:getVal('sexo',''),
     data:getVal('data'), convenio:getVal('convenio'), solicitante:getVal('solicitante'),
     executante:getVal('executante'), indicacao:getVal('indicacao'),
     descState: Object.fromEntries(Object.entries(descState).map(([k,v])=>[k,{...v}])),
@@ -1553,7 +1553,7 @@ function patRestore(snap) {
   document._currentPatId = snap.id || null; // abrir do banco = editar o mesmo exame; "Novo a partir deste" cria outro
   const s=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v||'';};
   s('paciente',snap.paciente); s('idade',snap.idade);
-  const se=document.getElementById('sexo'); if(se) se.value=snap.sexo||'F';
+  const se=document.getElementById('sexo'); if(se) se.value=snap.sexo||'';
   s('data',snap.data); s('convenio',snap.convenio); s('solicitante',snap.solicitante);
   s('executante',snap.executante||'DRA. DIMONA MACÊDO');
   s('indicacao',snap.indicacao);
@@ -1605,7 +1605,7 @@ function limparForm(){
   document.querySelectorAll('input[type=text],input[type=number],input[type=date],textarea').forEach(el=>{
     if(!['executante','sig-name','sig-qual','sig-crmrqe'].includes(el.id)) el.value='';
   });
-  const sexoEl=document.getElementById('sexo'); if(sexoEl) sexoEl.value='F'; // exame novo não herda o sexo do anterior
+  const sexoEl=document.getElementById('sexo'); if(sexoEl) sexoEl.value=''; // exame novo não herda o sexo do anterior
   document.getElementById('data').value=TD.hoje();
   document._currentPatId = null;
   TD.iniciarPagina();

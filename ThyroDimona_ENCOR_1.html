@@ -184,8 +184,7 @@ select option{background:var(--panel2)}
     <div class="row c3">
       <div><div class="lbl">Idade</div><input type="text" id="idade" oninput="render()" placeholder="Ex: 42"></div>
       <div><div class="lbl">Sexo</div>
-        <select id="sexo" onchange="computeVolumes();render()">
-          <option value="F">Feminino</option>
+        <select id="sexo" required onchange="computeVolumes();render()"><option value="">Selecionar</option><option value="F">Feminino</option>
           <option value="M">Masculino</option>
         </select>
       </div>
@@ -573,7 +572,7 @@ function calcVolLobo(c, l, e) {
   return parseFloat((c*l*e*0.523).toFixed(1));
 }
 function gradeVolume(vol, sexo) {
-  if (vol===null) return null;
+  if (vol===null || (sexo!=='M' && sexo!=='F')) return null; // sem sexo não dá para classificar
   const piso = sexo === 'M' ? 7 : 4;
   const lim = sexo==='M' ? 18 : 15;
   if (vol < piso) return 'reduzida';
@@ -640,7 +639,7 @@ function grupoLinha(l) {
 function updateAutoConclusion() {
   const conclEl = document.getElementById('concl-text');
   if (!conclEl) return;
-  const sexoNow = document.getElementById('sexo')?.value||'F';
+  const sexoNow = document.getElementById('sexo')?.value||'';
   const g = id => mm2cm(parseFloat(document.getElementById(id)?.value)||0);
   const vld = calcVolLobo(g('ld_comp'),g('ld_larg'),g('ld_esp'));
   const vle = calcVolLobo(g('le_comp'),g('le_larg'),g('le_esp'));
@@ -707,11 +706,13 @@ function computeVolumes() {
   el_vle.textContent = vle!==null ? vle+' ml' : '— ml';
   el_vt.textContent = vtot!==null ? vtot+' ml' : '— ml';
   
-  if (vtot!==null) {
-    const st = gradeVolume(vtot, sexo);
+  const st = vtot!==null ? gradeVolume(vtot, sexo) : null;
+  if (st) {
     el_vs.textContent = st==='normal' ? 'Normal' : st==='reduzida' ? 'Reduzida' : 'Aumentada';
     el_vs.className = 'calc-val'+(st==='aumentada'||st==='reduzida'?' warn':'');
     el_vt.className = 'calc-val'+(st==='aumentada'||st==='reduzida'?' warn':'');
+  } else if (vtot!==null) { // volume medido, mas sem sexo não há referência
+    el_vs.textContent = 'Selecione o sexo'; el_vs.className = 'calc-val warn'; el_vt.className = 'calc-val';
   } else { el_vs.textContent='—'; el_vs.className='calc-val'; }
   
   if (istmo>0) {
@@ -1170,7 +1171,7 @@ function render() {
   semNormalContraditorio();
   const paciente = getVal('paciente','—');
   const idade = getVal('idade','—');
-  const sexo = getVal('sexo','F')==='F'?'Feminino':'Masculino';
+  const sexo = ({F:'Feminino',M:'Masculino'})[getVal('sexo','')] || '<span class="td-falta">SEXO NÃO SELECIONADO</span>';
   const data = getVal('data'); const dataBr = data?data.split('-').reverse().join('/'):'—';
   const convenio = getVal('convenio','Particular');
   const solicitante = getVal('solicitante','—');
@@ -1346,7 +1347,7 @@ function render() {
     } else {
     // Topografia: bócio — suprime "difuso" quando há nódulos
     if (s.key==='topog') {
-      const sexoNow2 = document.getElementById('sexo')?.value||'F';
+      const sexoNow2 = document.getElementById('sexo')?.value||'';
       const g2 = id => mm2cm(parseFloat(document.getElementById(id)?.value)||0);
       const vld2 = calcVolLobo(g2('ld_comp'),g2('ld_larg'),g2('ld_esp'));
       const vle2 = calcVolLobo(g2('le_comp'),g2('le_larg'),g2('le_esp'));
@@ -1435,7 +1436,7 @@ function render() {
         ${istmoV>0?`<tr><td><b>Istmo</b></td><td colspan="3">Espessura: ${istmoV.toFixed(1)} cm</td><td>—</td></tr>`:''}
       </tbody>
     </table>
-    <div class="vol-resumo">Volume total estimado: ${vtot} ${document.getElementById('vol_status')?.textContent?'('+document.getElementById('vol_status').textContent+')':''}</div>
+    <div class="vol-resumo">Volume total estimado: ${vtot} ${(s => ['Normal','Reduzida','Aumentada'].includes(s) ? '('+s+')' : '')(document.getElementById('vol_status')?.textContent)}</div>
     ` : ''}
     
     ${nodulosState.length>0 ? `
@@ -1526,7 +1527,7 @@ function hideExtraPages() {
 function patSnap() {
   return {
     id: (document._currentPatId || null),
-    paciente:getVal('paciente'), idade:getVal('idade'), sexo:getVal('sexo','F'),
+    paciente:getVal('paciente'), idade:getVal('idade'), sexo:getVal('sexo',''),
     data:getVal('data'), convenio:getVal('convenio'), solicitante:getVal('solicitante'),
     executante:getVal('executante'), crmrqe:getVal('crmrqe'),
     indicacao:getVal('indicacao'),
@@ -1553,7 +1554,7 @@ function patRestore(snap) {
   document._currentPatId = snap.id || null; // abrir do banco = editar o mesmo exame; "Novo a partir deste" cria outro
   const s = (id,v) => { const el=document.getElementById(id); if(el) el.value=v||''; };
   s('paciente',snap.paciente); s('idade',snap.idade); 
-  const sexoEl=document.getElementById('sexo'); if(sexoEl)sexoEl.value=snap.sexo||'F';
+  const sexoEl=document.getElementById('sexo'); if(sexoEl)sexoEl.value=snap.sexo||'';
   s('data',snap.data); s('convenio',snap.convenio); s('solicitante',snap.solicitante);
   s('executante',snap.executante); s('crmrqe',snap.crmrqe);
   s('indicacao',snap.indicacao);
@@ -1612,7 +1613,7 @@ function limparForm() {
   document.querySelectorAll('input[type=text],input[type=number],input[type=date],textarea').forEach(el=>{
     if(!['executante','sig-name','sig-qual','crmrqe','sig-crmrqe'].includes(el.id)) el.value='';
   });
-  const sexoEl=document.getElementById('sexo'); if(sexoEl) sexoEl.value='F'; // exame novo não herda o sexo do anterior
+  const sexoEl=document.getElementById('sexo'); if(sexoEl) sexoEl.value=''; // exame novo não herda o sexo do anterior
   document._currentPatId = null;
   TD.iniciarPagina();
   document.getElementById('data').value=TD.hoje();

@@ -169,7 +169,18 @@
   }
 
   /* ---------- Impressão ---------- */
+  /** Sexo é obrigatório: muda a referência de volume e sai no laudo. Devolve false (e leva ao campo) se faltar. */
+  function exigirSexo() {
+    const el = document.getElementById('sexo');
+    if (!el || el.value) return true;
+    if (typeof window.setTab === 'function') window.setTab(0);
+    el.focus(); el.scrollIntoView({ block: 'center' });
+    erro('Selecione o sexo do paciente antes de imprimir ou copiar o laudo.');
+    return false;
+  }
+
   function imprimir() {
+    if (!exigirSexo()) return;
     const pac = document.getElementById('paciente');
     if (pac && !pac.value.trim() && !confirm('O nome do paciente está vazio. Imprimir mesmo assim?')) return;
     window.print();
@@ -1330,6 +1341,11 @@
         e.preventDefault();
         if (typeof window.salvarPaciente === 'function') window.salvarPaciente();
       }
+      // Ctrl+P passa pela mesma checagem do botão (sexo, nome)
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        imprimir();
+      }
     });
     const m = document.getElementById('modal-banco');
     if (m) m.addEventListener('click', e => { if (e.target === m) fecharBanco(); });
@@ -1512,6 +1528,7 @@
     return linhas.map((l, i) => (i && titulos.has(l) ? '\n' : '') + l).join('\n');
   }
   function copiarTexto() {
+    if (!exigirSexo()) return;
     const t = textoDoLaudo();
     if (!t) return erro('O laudo ainda está vazio.');
     const ok = () => aviso('📋 Texto do laudo copiado. Cole com Ctrl+V.');
