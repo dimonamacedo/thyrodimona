@@ -133,3 +133,61 @@ html[data-tema="claro"] .td-st-crescimento{background:#fbe1df;color:#9b1c16}
 html[data-tema="claro"] .td-st-reducao,html[data-tema="claro"] .td-st-estavel{background:#e4f6ea;color:#1d6b38}
 html[data-tema="claro"] .td-st-novo{background:#fdf1dc;color:#8a5a00}
 html[data-tema="claro"] .td-toast,html[data-tema="claro"] .td-rascunho{box-shadow:0 6px 20px #0003}
+
+/* ===== Laudo impresso (Fase 5): estilo único para as três telas ===== */
+.a4{--fonte-laudo:Calibri,Carlito,'Segoe UI',Arial,sans-serif;width:210mm;height:297mm;background:#fff;position:relative;color:#222;overflow:hidden;box-shadow:0 4px 24px #0006;flex-shrink:0}
+.a4 .bg{position:absolute;top:-5mm;left:0;width:100%;height:calc(100% + 5mm);object-fit:fill;opacity:1;pointer-events:none;z-index:0}
+.a4 .content{position:relative;z-index:1;padding:38mm 18mm 22mm;height:100%;overflow:hidden;font-family:var(--fonte-laudo)}
+.cabecalho-pasta{margin:1.3mm 0 3mm;border:1pt solid #000;padding:1.6mm 4mm 1.8mm;box-sizing:border-box}
+.laudo-title{text-align:center;font-size:12.5pt;font-weight:700;letter-spacing:1.5px;color:#000;text-transform:uppercase;margin:0 0 2mm;padding-bottom:1.8mm;border-bottom:.75pt solid #000}
+.laudo-dados{display:grid;grid-template-columns:1.45fr 1fr;gap:1.1mm 6mm;font-size:9.5pt}
+.laudo-dados .dado-row{display:flex;gap:1mm;min-width:0}
+.laudo-dados .dado-label{font-weight:700;color:#555;white-space:nowrap}
+.laudo-dados .dado-val{color:#000}
+.dado-indicacao{font-size:9.5pt;margin:1.8mm 0 0;padding-top:1.6mm;border-top:.5pt solid #999}
+.dado-indicacao .dado-label{font-weight:700;color:#555}
+.laudo-divider{display:none}
+.sec-titulo{font-size:10pt;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#000;margin:3.2mm 0 1.5mm;padding-bottom:.8mm;border-bottom:.5pt solid #b8b8b8}
+.tecnica-texto{font-size:9pt;color:#333;line-height:1.4;text-align:justify;margin:0}
+.desc-bloco{margin-bottom:1.4mm;text-align:justify;font-size:10pt;line-height:1.38;color:#000}
+.desc-bloco .desc-titulo{font-weight:700;color:#000}
+.desc-bloco .desc-texto{color:#000}
+.concl-texto{font-size:10.5pt;font-weight:700;color:#000;line-height:1.4;text-align:justify;border-left:2pt solid #444;padding-left:3mm;margin:0}
+.concl-texto p{margin:0;padding-bottom:1.3mm}
+.concl-texto i{font-weight:400}
+.obs-texto{font-size:8.5pt;color:#444;font-style:italic;line-height:1.3;margin-top:2.2mm;text-align:justify}
+.td-comp-laudo{font-size:10pt;color:#000;line-height:1.38;text-align:justify}
+.td-comp-laudo p{margin:0 0 1.2mm}
+.medidas-tabela,.tirads-table{width:100%;border-collapse:collapse;margin:1mm 0;font-family:inherit}
+.medidas-tabela{font-size:8.5pt}
+.tirads-table{font-size:8pt}
+.medidas-tabela th,.tirads-table th{background:#5b6670;color:#fff;font-weight:600;padding:1mm 2mm;text-align:center;border:.5pt solid #5b6670}
+.tirads-table th{font-size:7.5pt;padding:1mm 1.2mm}
+.medidas-tabela td,.tirads-table td{border:.5pt solid #c9cfd4;padding:.9mm 2mm;text-align:center}
+.tirads-table td{padding:.9mm 1.2mm}
+.medidas-tabela tbody tr:nth-child(even) td,.tirads-table tbody tr:nth-child(even) td{background:#f4f6f8}
+.medidas-tabela td:first-child{text-align:left}
+.vol-resumo{font-size:9pt;font-weight:700;color:#000;margin:.8mm 0 0}
+.nodulo-header-laudo{font-size:8.5pt;font-weight:700;color:#000;margin:1.5mm 0 .5mm;border-bottom:.5pt solid #ccc;padding-bottom:.5mm}
+.sig-area{margin-top:6mm;display:flex;justify-content:center}
+.sig-block{text-align:center}
+.sig-line{border-top:1pt solid #555;width:60mm;margin:0 auto 1mm}
+.sig-name{font-size:10pt;font-weight:700;color:#000}
+.sig-qual{font-size:8.5pt;color:#555}
+.a4 .td-fluxus{font-family:var(--fonte-laudo)}
+.a4 .td-fx-carimbo{font-family:Arial,Helvetica,sans-serif}
+.brandfoot{display:none}
+.td-rodape{position:absolute;left:18mm;right:18mm;bottom:9mm;z-index:1;display:flex;align-items:flex-end;justify-content:space-between;gap:6mm;
+  font-family:var(--fonte-laudo);font-size:7.2pt;color:#7d7d7d;letter-spacing:.2px;line-height:1.35;border-top:.5pt solid #d6d6d6;padding-top:1.2mm}
+.td-rodape-unica{justify-content:center;text-align:center}
+.td-rodape .td-pag{white-space:nowrap;font-weight:700;color:#555}
+.td-cont-topo{display:flex;justify-content:space-between;gap:4mm;font-size:8.5pt;color:#555;border-bottom:.5pt solid #b8b8b8;padding-bottom:1mm;margin:1.3mm 0 3mm}
+.td-cont-topo b{color:#000}
+/* encaixe: espaços menores quando isso evita uma página a mais */
+.td-compacto .cabecalho-pasta{margin-bottom:1.6mm}
+.td-compacto .sec-titulo{margin:1.8mm 0 .9mm}
+.td-compacto .desc-bloco{margin-bottom:.7mm;line-height:1.3}
+.td-compacto .concl-texto{line-height:1.32}
+.td-compacto .obs-texto{margin-top:1.2mm}
+.td-compacto .sig-area{margin-top:2mm}
+.td-cont-topo .td-cont-tit{text-transform:uppercase;letter-spacing:.6px;font-size:7.8pt}

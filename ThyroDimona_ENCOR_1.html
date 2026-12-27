@@ -107,42 +107,7 @@ select option{background:var(--panel2)}
 /* PREVIEW PANE */
 .preview-pane{background:#8a8a8a;padding:24px;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:24px;max-height:calc(100vh - 48px)}
 
-/* A4 */
-.a4{width:210mm;height:297mm;background:#fff;position:relative;color:#222;overflow:hidden;box-shadow:0 4px 24px #0006;flex-shrink:0}
-.a4 .bg{position:absolute;top:-5mm;left:0;width:100%;height:calc(100% + 5mm);object-fit:fill;opacity:1;pointer-events:none;z-index:0}
-.a4 .content{position:relative;z-index:1;padding:38mm 18mm 22mm;height:100%;overflow:hidden;font-family:'Calibri','Segoe UI',Arial,sans-serif}
 
-/* LAUDO CONTENT */
-.cabecalho-pasta{margin-top:1.3mm;margin-bottom:2mm;margin-left:6.4mm;width:137.4mm;border:1.25pt solid #000;padding:1.2mm 3.5mm;box-sizing:border-box}
-.laudo-title{text-align:center;font-size:12pt;font-weight:700;letter-spacing:1.5px;color:#000;text-transform:uppercase;margin:0 0 2.5mm;padding-bottom:2mm;border-bottom:1pt solid #000;font-family:'Segoe UI',Arial,sans-serif}
-.laudo-dados{display:grid;grid-template-columns:1.45fr 1fr;gap:1.2mm 6mm;font-size:9pt;margin-bottom:0}
-.laudo-dados .dado-row{display:flex;gap:2mm}
-.laudo-dados .dado-label{font-weight:700;color:#444;white-space:nowrap}
-.laudo-dados .dado-val{color:#000}
-.dado-indicacao{font-size:9pt;margin:2mm 0 0;padding-top:2mm;border-top:0.5pt solid #999}
-.dado-indicacao .dado-label{font-weight:700;color:#444}
-.laudo-divider{border:none;border-top:0.5pt solid #bbb;margin:1mm 0}
-.sec-titulo{font-size:9.5pt;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#000;margin:2mm 0 1mm;font-family:'Segoe UI',Arial,sans-serif}
-.desc-bloco{margin-bottom:1.3mm;text-align:justify}
-.desc-bloco .desc-titulo{font-size:10pt;font-weight:700;color:#000;display:inline}
-.desc-bloco .desc-texto{font-size:10pt;color:#000;line-height:1.35;display:inline;text-align:justify}
-.concl-texto{font-size:10pt;color:#000;line-height:1.4;margin-bottom:1mm;text-align:justify}
-.obs-texto{font-size:8.5pt;color:#444;font-style:italic;line-height:1.3;margin-top:1mm;text-align:justify}
-.medidas-tabela{width:100%;font-size:8pt;border-collapse:collapse;margin:1mm 0;font-family:'Segoe UI',Arial,sans-serif}
-.medidas-tabela th{background:#333;color:#fff;padding:1mm 2.5mm;text-align:center;font-weight:600}
-.medidas-tabela td{border:0.5pt solid #ccc;padding:1mm 2.5mm;text-align:center}
-.medidas-tabela tr:nth-child(even) td{background:#f5f8fa}
-.vol-resumo{font-size:8.5pt;color:#000;font-weight:600;margin:0.5mm 0;font-family:'Segoe UI',Arial,sans-serif}
-.sig-area{margin-top:4mm;padding-top:2mm;display:flex;justify-content:center}
-.sig-block{text-align:center}
-.sig-line{border-top:1pt solid #555;width:60mm;margin:0 auto 1mm}
-.sig-name{font-size:9.5pt;font-weight:700;color:#000}
-.sig-qual{font-size:8pt;color:#555}
-.brandfoot{text-align:center;font-size:6.5pt;color:#999;margin-top:3mm;letter-spacing:.5px;font-family:'Segoe UI',Arial,sans-serif}
-.tirads-table{width:100%;font-size:7.5pt;border-collapse:collapse;margin:0.5mm 0;font-family:'Segoe UI',Arial,sans-serif}
-.tirads-table th{background:#333;color:#fff;padding:1mm 1.5mm;font-size:7pt}
-.tirads-table td{border:0.5pt solid #ccc;padding:1mm 1.5mm}
-.nodulo-header-laudo{font-size:8.5pt;font-weight:700;color:#000;margin:1.5mm 0 0.5mm;border-bottom:.5pt solid #ccc;padding-bottom:0.5mm;font-family:'Segoe UI',Arial,sans-serif}
 
 /* MODAL */
 .modal-overlay{display:none;position:fixed;inset:0;background:#000a;z-index:200;align-items:center;justify-content:center}
@@ -1165,7 +1130,7 @@ function render() {
         const tr = calcTIRADS(n);
         return `<tr>
           <td>N${i+1}</td>
-          <td>${n.lobo==='Istmo' ? 'Istmo' : (n.polo||'') + ' Lobo ' + (n.lobo==='D'?'Direito':'Esquerdo')}</td>
+          <td>${n.lobo==='Istmo' ? 'Istmo' : (n.polo ? n.polo + ' do ' : '') + 'lobo ' + (n.lobo==='D'?'direito':'esquerdo')}</td>
           <td>${n.comp_label||'—'}</td>
           <td>${n.ecog_label||'—'}</td>
           <td>${n.forma_label||'—'}</td>
@@ -1381,7 +1346,7 @@ function render() {
     <hr class="laudo-divider">
     
     <div class="sec-titulo">Técnica</div>
-    <p style="font-size:8pt;color:#333;margin-bottom:2mm;line-height:1.4;text-align:justify">Exame realizado por equipamento digital com transdutor linear de alta frequência (5–12 MHz), através de varreduras longitudinais e transversais em múltiplos segmentos, com técnica de reconstrução de imagem bidimensional${COM_DOPPLER ? ', Doppler colorido e Doppler pulsado' : ' em modo B (escala de cinzas)'}.</p>
+    <p class="tecnica-texto">Exame realizado por equipamento digital com transdutor linear de alta frequência (5–12 MHz), através de varreduras longitudinais e transversais em múltiplos segmentos, com técnica de reconstrução de imagem bidimensional${COM_DOPPLER ? ', Doppler colorido e Doppler pulsado' : ' em modo B (escala de cinzas)'}.</p>
     
     ${(vld!=='— ml'||vle!=='— ml'||vtot!=='— ml') ? `
     <div class="sec-titulo">Medidas</div>
@@ -1390,7 +1355,7 @@ function render() {
       <tbody>
         <tr><td><b>Lobo Direito</b></td><td>${g('ld_comp')?g('ld_comp').toFixed(1):'—'}</td><td>${g('ld_larg')?g('ld_larg').toFixed(1):'—'}</td><td>${g('ld_esp')?g('ld_esp').toFixed(1):'—'}</td><td>${vld}</td></tr>
         <tr><td><b>Lobo Esquerdo</b></td><td>${g('le_comp')?g('le_comp').toFixed(1):'—'}</td><td>${g('le_larg')?g('le_larg').toFixed(1):'—'}</td><td>${g('le_esp')?g('le_esp').toFixed(1):'—'}</td><td>${vle}</td></tr>
-        <tr><td><b>Istmo</b></td><td colspan="3">${istmoV>0?'Espessura: '+istmoV.toFixed(1)+' cm':'—'}</td><td>—</td></tr>
+        ${istmoV>0?`<tr><td><b>Istmo</b></td><td colspan="3">Espessura: ${istmoV.toFixed(1)} cm</td><td>—</td></tr>`:''}
       </tbody>
     </table>
     <div class="vol-resumo">Volume total estimado: ${vtot} ${document.getElementById('vol_status')?.textContent?'('+document.getElementById('vol_status').textContent+')':''}</div>
@@ -1408,7 +1373,7 @@ function render() {
     
     <hr class="laudo-divider">
     <div class="sec-titulo">Conclusão</div>
-    <div class="concl-texto">${conclText ? conclText.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>`<p style="margin:0 0 1.5mm">${l}</p>`).join('') : '<i style="color:#aaa">Conclusão não preenchida.</i>'}</div>
+    <div class="concl-texto">${conclText ? conclText.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>`<p>${l}</p>`).join('') : '<i style="color:#aaa">Conclusão não preenchida.</i>'}</div>
     
     ${commentsActive.length?`<div class="obs-texto">${commentsActive.map(c=>`*${c}`).join('<br>')}</div>`:''}
     
@@ -1466,94 +1431,8 @@ function render() {
    Estratégia: medir conteúdo num ghost-div sem altura fixa.
    usableH é calculado geometricamente (não via DOM constrangido).
 ===================================================== */
-function splitPages(sigName, sigQual, sigCrm) {
-  const p1     = document.getElementById('a4p1');
-  const p1cont = document.getElementById('a4p1-content');
-
-  // Sempre reconstrói a partir do HTML completo original (não-dividido) antes de
-  // medir. Sem isso, reexecuções da rede de segurança mediriam apenas o conteúdo
-  // já truncado da página 1 de uma divisão anterior, "encolhendo" progressivamente
-  // o número de páginas até a página 2 desaparecer.
-  if (window._lastRenderHtml !== undefined) {
-    p1cont.innerHTML = window._lastRenderHtml;
-  }
-
-  const mmToPx  = p1.getBoundingClientRect().width / 210; // vale com zoom na prévia
-  const padTop  = Math.round(38 * mmToPx);
-  const padBot  = Math.round(25 * mmToPx);
-  const pageH   = Math.round(297 * mmToPx);
-  const usableH = pageH - padTop - padBot - 2;
-
-  // Solta constraints para medir conteúdo real
-  const savedA4H  = p1.style.height;
-  const savedA4Ov = p1.style.overflow;
-  const savedCtH  = p1cont.style.height;
-  const savedCtOv = p1cont.style.overflow;
-
-  p1.style.height   = 'auto';
-  p1.style.overflow = 'visible';
-  p1cont.style.height   = 'auto';
-  p1cont.style.overflow = 'visible';
-
-  void p1cont.scrollHeight; // força reflow
-
-  // Mede posição real de cada bloco com getBoundingClientRect
-  const contRect  = p1cont.getBoundingClientRect();
-  const blocks    = Array.from(p1cont.children);
-  const pages     = [[]];
-  let   pidx      = 0;
-  let   pageStart = contRect.top + padTop;
-
-  for (const block of blocks) {
-    const rect        = block.getBoundingClientRect();
-    const blockBottom = rect.bottom - pageStart;
-    if (blockBottom > usableH && pages[pidx].length > 0) {
-      pidx++;
-      pages.push([]);
-      pageStart = rect.top;
-    }
-    pages[pidx].push(block);
-  }
-
-  // Restaura constraints
-  p1.style.height   = savedA4H;
-  p1.style.overflow = savedA4Ov;
-  p1cont.style.height   = savedCtH;
-  p1cont.style.overflow = savedCtOv;
-
-  // Remove páginas extras anteriores
-  const pane = document.getElementById('preview-pane');
-  pane.querySelectorAll('.a4.extra-page').forEach(el => el.remove());
-  document.getElementById('a4p2').style.display = 'none';
-
-  // Reconstrói página 1
-  p1cont.innerHTML = '';
-  pages[0].forEach(b => p1cont.appendChild(b.cloneNode(true)));
-  if (pages.length > 1) {
-    p1cont.insertAdjacentHTML('beforeend',
-      `<div style="text-align:right;font-size:7pt;color:#999;padding-top:2mm">continua ›</div>`);
-  }
-
-  if (pages.length === 1) return;
-
-  // Cria páginas 2+
-  for (let i = 1; i < pages.length; i++) {
-    const isLast = i === pages.length - 1;
-    const pageEl = document.createElement('div');
-    pageEl.className = 'a4 extra-page';
-    const bgImg = document.createElement('img');
-    bgImg.className = 'bg'; bgImg.src = ENCOR_BG_B64;
-    pageEl.appendChild(bgImg);
-    const contEl = document.createElement('div');
-    contEl.className = 'content';
-    contEl.insertAdjacentHTML('beforeend',
-      `<div style="font-size:7pt;color:#999;margin-bottom:3mm;padding-bottom:1mm;border-bottom:.5pt solid #ddd">USG Tireoide ${COM_DOPPLER ? 'com' : 'sem'} Doppler — continuação · Página ${i + 1}</div>`);
-    pages[i].forEach(b => contEl.appendChild(b.cloneNode(true)));
-    if (!isLast) contEl.insertAdjacentHTML('beforeend',
-      `<div style="text-align:right;font-size:7pt;color:#999;padding-top:2mm">continua ›</div>`);
-    pageEl.appendChild(contEl);
-    pane.appendChild(pageEl);
-  }
+function splitPages() {
+  TD.paginar(); // paginação comum às três telas (comum.js)
 }
 function hideExtraPages() {
   document.getElementById('a4p2').style.display = 'none';

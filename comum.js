@@ -25,7 +25,7 @@
     carimboNome: 'Dra. Dimona Macêdo',
     carimboCrm: 'CRM-BA 27596 / RQE 17530',
     nomeCompleto: 'DIMONA MACÊDO MARIANO COSTA',
-    linhaInferior: 'CRM-BA 27596 · Endocrinologia',
+    linhaInferior: '',  // linha abaixo do nome completo (o CRM já está no carimbo)
     rubricaLargura: 24,  // mm: largura da rubrica sobre o carimbo (estilo fluxus)
     rubricaSobre: 10,    // mm que a rubrica desce sobre o carimbo
     condutaPadrao: true, // incluir a coluna de conduta (ACR) na tabela TI-RADS do laudo novo
@@ -39,6 +39,7 @@
     if (!cache) {
       let salvo = {};
       try { salvo = JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}; } catch (e) { salvo = {}; }
+      if (salvo.linhaInferior === 'CRM-BA 27596 · Endocrinologia') salvo.linhaInferior = ''; // repetia o CRM do carimbo
       cache = Object.assign({}, PADRAO, salvo);
       // rubrica guardada no servidor (só existe no site com login); a imagem cadastrada neste navegador tem preferência
       if (!cache.img && rubricaServidor) cache.img = rubricaServidor;
@@ -1275,6 +1276,151 @@
     iniciarRascunho();
   }
 
+  /* ---------- Fase 5: paginação do laudo ----------
+     O laudo é dividido em unidades pequenas (título, parágrafo, linha de tabela,
+     assinatura) e as páginas são montadas medindo na própria folha A4.
+     Regras: título nunca fica sozinho no fim da página; tabela longa continua na
+     página seguinte com o cabeçalho repetido; a assinatura sempre leva junto a
+     última linha da conclusão; o rodapé fica preso ao pé de cada página; se só
+     faltar um pouco de espaço, os espaços entre seções são apertados para caber. */
+  function unidadesDoLaudo(caixa) {
+    const uns = [];
+    const add = (el, tipo) => uns.push({ el, tipo });
+    [...caixa.children].forEach(el => {
+      const c = el.classList;
+      if (el.tagName === 'HR' || c.contains('brandfoot')) return;
+      if (c.contains('sec-titulo')) return add(el, 'titulo');
+      if (c.contains('concl-texto') || c.contains('td-comp-laudo')) {
+        const tipo = c.contains('concl-texto') ? 'concl' : 'texto';
+        const ps = [...el.children].filter(x => x.tagName === 'P');
+        if (ps.length > 1) {
+          ps.forEach(p => { const d = el.cloneNode(false); d.appendChild(p); add(d, tipo); });
+          return;
+        }
+        return add(el, tipo);
+      }
+      if (el.tagName === 'TABLE') return add(el, 'tabela');
+      if (c.contains('vol-resumo')) return add(el, 'cola');
+      if (c.contains('obs-texto')) return add(el, 'obs');
+      if (c.contains('sig-area')) return add(el, 'assinatura');
+      add(el, 'texto');
+    });
+    return uns;
+  }
+
+  function cabeNaFolha(cont) {
+    const ult = cont.lastElementChild;
+    if (!ult) return true;
+    const r = cont.getBoundingClientRect();
+    const escala = cont.offsetHeight ? r.height / cont.offsetHeight : 1;
+    const limite = r.bottom - parseFloat(getComputedStyle(cont).paddingBottom) * escala;
+    return ult.getBoundingClientRect().bottom <= limite + 0.5;
+  }
+
+  // Deixa na folha as linhas da tabela que cabem; devolve uma tabela com o resto (ou null).
+  function dividirTabela(tab, cont) {
+    const corpo = tab.tBodies[0];
+    if (!corpo || corpo.rows.length < 2) return null;
+    const resto = tab.cloneNode(false);
+    if (tab.tHead) resto.appendChild(tab.tHead.cloneNode(true));
+    const corpoResto = corpo.cloneNode(false);
+    resto.appendChild(corpoResto);
+    while (corpo.rows.length > 1 && !cabeNaFolha(cont)) corpoResto.insertBefore(corpo.rows[corpo.rows.length - 1], corpoResto.firstChild);
+    if (cabeNaFolha(cont) && corpoResto.rows.length) return resto;
+    while (corpoResto.rows.length) corpo.appendChild(corpoResto.rows[0]); // nem uma linha coube: desfaz
+    return null;
+  }
+
+  function novaFolha(pane, bgSrc, compacto, topo) {
+    const folha = document.createElement('div');
+    folha.className = 'a4 extra-page';
+    const bg = document.createElement('img');
+    bg.className = 'bg'; bg.src = bgSrc; bg.alt = '';
+    folha.appendChild(bg);
+    const cont = document.createElement('div');
+    cont.className = 'content' + (compacto ? ' td-compacto' : '');
+    cont.insertAdjacentHTML('beforeend', topo);
+    folha.appendChild(cont);
+    pane.appendChild(folha);
+    return cont;
+  }
+
+  function montarFolhas(html, compacto) {
+    const p1 = document.getElementById('a4p1'), p1c = document.getElementById('a4p1-content');
+    const pane = document.getElementById('preview-pane');
+    const caixa = document.createElement('div');
+    caixa.innerHTML = html;
+    const titulo = (caixa.querySelector('.laudo-title')?.textContent || '').trim();
+    const dado = rotulo => {
+      const row = [...caixa.querySelectorAll('.dado-row')].find(r => (r.querySelector('.dado-label')?.textContent || '').trim() === rotulo);
+      return row ? (row.querySelector('.dado-val')?.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    };
+    const paciente = esc(dado('Paciente:')), data = esc(dado('Data:').split('|')[0].trim());
+    const topo = `<div class="td-cont-topo"><span class="td-cont-tit">${esc(titulo)} — continuação</span><span>Paciente: <b>${paciente}</b> · ${data}</span></div>`;
+    const rodapeHTML = caixa.querySelector('.brandfoot')?.innerHTML || '';
+    const fila = unidadesDoLaudo(caixa);
+    const bgSrc = p1.querySelector('img.bg')?.getAttribute('src') || '';
+
+    pane.querySelectorAll('.a4.extra-page').forEach(e => e.remove());
+    const p2 = document.getElementById('a4p2');
+    if (p2) p2.style.display = 'none';
+    p1c.innerHTML = '';
+    p1c.classList.toggle('td-compacto', compacto);
+    const folhas = [p1c];
+    let cont = p1c, naFolha = [];
+    let i = 0;
+    while (i < fila.length) {
+      const u = fila[i];
+      cont.appendChild(u.el);
+      if (cabeNaFolha(cont) || !naFolha.length) { naFolha.push(i); i++; continue; }
+      if (u.tipo === 'tabela') {
+        const resto = dividirTabela(u.el, cont);
+        if (resto) { naFolha.push(i); fila.splice(i + 1, 0, { el: resto, tipo: 'tabela' }); i++; continue; }
+      }
+      cont.removeChild(u.el);
+      // quantas unidades do fim desta folha descem junto
+      const tipoDe = k => fila[naFolha[naFolha.length - 1 - k]].tipo;
+      let k = 0;
+      const titulos = () => { while (k < naFolha.length && (tipoDe(k) === 'titulo' || (u.tipo === 'assinatura' && tipoDe(k) === 'obs'))) k++; };
+      titulos();
+      if (u.tipo === 'cola' && k < naFolha.length) { k++; titulos(); }
+      if ((u.tipo === 'assinatura' || u.tipo === 'obs') && k < naFolha.length && tipoDe(k) === 'concl') { k++; titulos(); }
+      if (k >= naFolha.length) k = 0; // não esvaziar a folha
+      for (let j = 0; j < k; j++) cont.removeChild(fila[naFolha.pop()].el);
+      i -= k;
+      cont = novaFolha(pane, bgSrc, compacto, topo);
+      folhas.push(cont);
+      naFolha = [];
+    }
+    // rodapé e número de página
+    const n = folhas.length;
+    folhas.forEach((c, idx) => {
+      const folha = c.parentElement;
+      folha.querySelectorAll('.td-rodape').forEach(e => e.remove());
+      folha.insertAdjacentHTML('beforeend', `<div class="td-rodape${n > 1 ? '' : ' td-rodape-unica'}"><div>${rodapeHTML}</div>`
+        + (n > 1 ? `<div class="td-pag">Página ${idx + 1} de ${n}${idx < n - 1 ? ' · continua ›' : ''}</div>` : '') + `</div>`);
+    });
+    return n;
+  }
+
+  let paginarPendente = false;
+  function paginar() {
+    const html = window._lastRenderHtml;
+    if (html === undefined || !document.getElementById('a4p1-content')) return;
+    const normal = montarFolhas(html, false);
+    if (normal > 1 && montarFolhas(html, true) >= normal) montarFolhas(html, false);
+    // imagens (rubrica) que ainda carregam mudam a altura: refaz quando terminarem
+    document.querySelectorAll('#preview-pane .a4 .content img').forEach(img => {
+      if (img.complete || img.dataset.tdEspera) return;
+      img.dataset.tdEspera = '1';
+      img.addEventListener('load', () => {
+        if (paginarPendente) return;
+        paginarPendente = true;
+        requestAnimationFrame(() => { paginarPendente = false; paginar(); });
+      }, { once: true });
+    });
+  }
+
   /* ---------- API pública ---------- */
   window.TD = {
     config, iniciarPagina, assinaturaHTML, imprimir, abrirConfig, hoje, virarNovoExame,
@@ -1282,6 +1428,6 @@
     exportarExame, importarExame, importarBanco, exportarBanco, mesclarBanco, aviso,
     salvarExame, excluirExame, sincronizar, abrirLixeira, trazerDoDrive, chaveNome,
     tirads, alternarFoco, focosSel, FOCOS, comparacao, esc,
-    erro, registrarTela, marcarLimpo, abrirBanco, fecharBanco, renderBanco, abrirExame, excluirDoBanco, alternarTema, TELAS
+    erro, registrarTela, marcarLimpo, abrirBanco, fecharBanco, renderBanco, abrirExame, excluirDoBanco, alternarTema, TELAS, paginar
   };
 })();
