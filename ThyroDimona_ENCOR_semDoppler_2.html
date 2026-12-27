@@ -311,6 +311,9 @@ select option{background:var(--panel2)}
     <div class="sec" style="margin-top:14px">Nódulos Tireoidianos</div>
     <div id="nodulos-container"></div>
     <button class="tbtn" onclick="adicionarNodulo()" style="width:100%;margin-top:4px">+ Adicionar Nódulo</button>
+    <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;cursor:pointer;margin-top:8px"><input type="checkbox" id="chk-conduta" checked onchange="render()" style="width:15px;height:15px;accent-color:var(--accent)"> Incluir a conduta (ACR) na tabela do laudo</label>
+    <div class="sec" style="margin-top:14px">Comparação com Exame Anterior</div>
+    <div id="comparacao-box"></div>
   </div>
 
   <!-- ABA 3: DESCRIÇÃO -->
@@ -633,22 +636,7 @@ function computeVolumes() {
 /* =====================================================
    TI-RADS
 ===================================================== */
-function calcTIRADS(nod) {
-  const total = (nod.comp_pts||0)+(nod.ecog_pts||0)+(nod.forma_pts||0)+(nod.margens_pts||0)+(nod.focos_pts||0);
-  const cat = total===0?'TR1':total<=2?'TR2':total===3?'TR3':total<=6?'TR4':'TR5';
-  const maiorEixo = Math.max(nod.eixo_c||0, nod.eixo_l||0, nod.eixo_e||0);
-  return {total, cat, conduta: tiradsConduta(cat, maiorEixo)};
-}
-function tiradsConduta(cat, cm) {
-  const t = {
-    TR1:'Sem acompanhamento necessário.',
-    TR2:'Sem indicação de PAAF.',
-    TR3: cm>=2.5?'PAAF recomendada.':cm>=1.5?'Acompanhamento em 1–3 anos.':'Sem conduta específica.',
-    TR4: cm>=1.5?'PAAF recomendada.':cm>=1.0?'Acompanhamento em 6–12 meses.':'Sem conduta específica.',
-    TR5: cm>=1.0?'PAAF recomendada.':cm>=0.5?'Acompanhamento em 6 meses.':'Sem conduta específica.'
-  };
-  return t[cat]||'';
-}
+function calcTIRADS(nod) { return TD.tirads(nod); } // regras ACR 2017 em comum.js
 function trClass(cat) {
   return cat==='TR1'?'tr-1':cat==='TR2'?'tr-2':cat==='TR3'?'tr-3':cat==='TR4'?'tr-4':'tr-5';
 }
@@ -799,39 +787,41 @@ function renderNodulos() {
       <div class="row">
         <div><div class="lbl">Composição</div>
           <div class="chips">
-            ${tiradChips(n.id,'comp',[['Cística/espongiforme',0],['Mista',1],['Sólida/quase sólida',2]],n.comp_pts)}
+            ${tiradChips(n.id,'comp',[['Cística/quase cística',0],['Espongiforme',0],['Mista',1],['Sólida/quase sólida',2]],n.comp_pts,n.comp_label)}
           </div>
         </div>
       </div>
       <div class="row">
         <div><div class="lbl">Ecogenicidade</div>
           <div class="chips">
-            ${tiradChips(n.id,'ecog',[['Anecóico',0],['Hiperecogênico',1],['Isoecoico',1],['Hipoecoico',2],['Muito hipoecoico',3]],n.ecog_pts)}
+            ${tiradChips(n.id,'ecog',[['Anecóico',0],['Hiperecogênico',1],['Isoecoico',1],['Hipoecoico',2],['Muito hipoecoico',3]],n.ecog_pts,n.ecog_label)}
           </div>
         </div>
       </div>
       <div class="row c2">
         <div><div class="lbl">Forma</div>
           <div class="chips" id="forma-chips-${n.id}">
-            ${tiradChips(n.id,'forma',[['Largura>Altura',0],['Altura>Largura',3]],n.forma_pts)}
+            ${tiradChips(n.id,'forma',[['Largura>Altura',0],['Altura>Largura',3]],n.forma_pts,n.forma_label)}
           </div>
         </div>
         <div><div class="lbl">Margens</div>
           <div class="chips">
-            ${tiradChips(n.id,'margens',[['Lisas/indefinidas',0],['Lobuladas/irregulares',2],['Extensão extratireoidiana',3]],n.margens_pts)}
+            ${tiradChips(n.id,'margens',[['Lisas/indefinidas',0],['Lobuladas/irregulares',2],['Extensão extratireoidiana',3]],n.margens_pts,n.margens_label)}
           </div>
         </div>
       </div>
       <div class="row">
-        <div><div class="lbl">Focos Ecogênicos</div>
+        <div><div class="lbl">Focos Ecogênicos (tipos diferentes somam)</div>
           <div class="chips">
-            ${tiradChips(n.id,'focos',[['Nenhum/cauda cometa',0],['Macrocalcificações',1],['Calcificação periférica',2],['Puntiformes',3]],n.focos_pts)}
+            ${focosChips(n)}
           </div>
         </div>
       </div>
       <div style="margin-top:6px">
         <span class="tirads-badge ${trClass(tr.cat)}" id="tirads-badge2-${n.id}" style="font-size:12px">${tr.cat} — ${tr.total} pontos</span>
-        <div class="tirads-conduta" id="tirads-conduta-${n.id}">${tr.conduta}</div>
+        <div class="tirads-conduta" id="tirads-conduta-${n.id}">${textoConduta(tr)}</div>
+        <div class="lbl" style="margin-top:6px">Conduta no laudo (em branco = sugestão ACR)</div>
+        <input type="text" id="conduta-in-${n.id}" value="${TD.esc(n.conduta_txt||'')}" placeholder="${TD.esc(tr.curta)}" oninput="setNod(${n.id},'conduta_txt',this.value)">
       </div>
 
 
@@ -839,10 +829,31 @@ function renderNodulos() {
   }).join('');
 }
 
-function tiradChips(nodId, cat, opts, curPts) {
-  return opts.map(([label,pts]) =>
-    `<div class="chip ${curPts===pts&&curPts!==undefined?'on':''}" onclick="setNodTirad(${nodId},'${cat}',${pts},'${label}')">${label} (${pts})</div>`
+function tiradChips(nodId, cat, opts, curPts, curLabel) {
+  // marca pelo rótulo escolhido (duas opções podem valer os mesmos pontos)
+  const temLabel = opts.some(([l]) => l === curLabel);
+  let marcado = false;
+  return opts.map(([label,pts]) => {
+    const on = temLabel ? label === curLabel : (!marcado && !!curLabel && curPts === pts);
+    if (on) marcado = true;
+    return `<div class="chip ${on?'on':''}" onclick="setNodTirad(${nodId},'${cat}',${pts},'${label}')">${label} (${pts})</div>`;
+  }).join('');
+}
+function focosChips(n) {
+  const sel = TD.focosSel(n);
+  return TD.FOCOS.map(([label,pts]) =>
+    `<div class="chip ${sel.includes(label)?'on':''}" onclick="alternarFocoNod(${n.id},'${label}')">${label} (${pts})</div>`
   ).join('');
+}
+function alternarFocoNod(nodId, label) {
+  const n = nodulosState.find(n=>n.id===nodId);
+  if (!n) return;
+  TD.alternarFoco(n, label);
+  renderNodulos();
+  render();
+}
+function textoConduta(tr) {
+  return tr.conduta + (tr.espongiforme ? ' Espongiforme: as demais características não somam pontos (ACR).' : '');
 }
 function dopplerChips(nodId, opts, curVal) {
   return opts.map(([label,val]) =>
@@ -911,14 +922,16 @@ function computeVolNod(nodId) {
     badge2.textContent = `${tr.cat} — ${tr.total} pontos`;
   }
   const condutaEl = document.getElementById('tirads-conduta-'+nodId);
-  if (condutaEl) condutaEl.textContent = tr.conduta;
+  if (condutaEl) condutaEl.textContent = textoConduta(tr);
+  const condutaIn = document.getElementById('conduta-in-'+nodId);
+  if (condutaIn) condutaIn.placeholder = tr.curta;
 
   // Só atualiza os chips de Forma quando a pontuação realmente muda,
   // evitando reescrever esse innerHTML a cada tecla digitada
   if (formaMudou) {
     const formaChips = document.getElementById('forma-chips-'+nodId);
     if (formaChips) {
-      formaChips.innerHTML = tiradChips(nodId,'forma',[['Largura>Altura',0],['Altura>Largura',3]],n.forma_pts);
+      formaChips.innerHTML = tiradChips(nodId,'forma',[['Largura>Altura',0],['Altura>Largura',3]],n.forma_pts,n.forma_label);
     }
   }
 
@@ -1009,6 +1022,7 @@ function getVal(id, def='') { const el=document.getElementById(id); return el?el
 function getVolVal(id) { const el=document.getElementById(id); return el?el.textContent:'—'; }
 
 function render() {
+  TD.comparacao.atualizar();
   const paciente = getVal('paciente','—');
   const idade = getVal('idade','—');
   const sexo = getVal('sexo','F')==='F'?'Feminino':'Masculino';
@@ -1037,11 +1051,12 @@ function render() {
 
   
   // Nódulos tabela
+  const mostrarConduta = !!document.getElementById('chk-conduta')?.checked;
   let nodulosTabela = '';
   if (nodulosState.length>0) {
     nodulosTabela = `
     <table class="tirads-table">
-      <thead><tr><th>#</th><th>Localização</th><th>Composição</th><th>Ecogenicidade</th><th>Forma</th><th>Margens</th><th>Focos</th><th>Medidas (cm)</th><th>TI-RADS</th></tr></thead>
+      <thead><tr><th>#</th><th>Localização</th><th>Composição</th><th>Ecogenicidade</th><th>Forma</th><th>Margens</th><th>Focos</th><th>Medidas (cm)</th><th>TI-RADS</th>${mostrarConduta?'<th>Conduta</th>':''}</tr></thead>
       <tbody>
       ${nodulosState.map((n,i) => {
         const tr = calcTIRADS(n);
@@ -1055,6 +1070,7 @@ function render() {
           <td>${n.focos_label||'—'}</td>
           <td>${n.eixo_c&&n.eixo_l&&n.eixo_e?n.eixo_c.toFixed(1)+' × '+n.eixo_l.toFixed(1)+' × '+n.eixo_e.toFixed(1):'—'}</td>
           <td style="font-weight:700;color:${trColor(tr.cat)}">${tr.cat}</td>
+          ${mostrarConduta?`<td>${TD.esc(n.conduta_txt||tr.curta)}</td>`:''}
         </tr>`;
       }).join('')}
       </tbody>
@@ -1184,6 +1200,7 @@ function render() {
     <div class="sec-titulo">Classificação TI-RADS (ACR 2017)</div>
     ${nodulosTabela}
     ` : ''}
+    ${TD.comparacao.laudoHTML()}
     
     <hr class="laudo-divider">
     <div class="sec-titulo">Descrição</div>
@@ -1390,6 +1407,8 @@ function patSnap() {
     nodulosState: JSON.parse(JSON.stringify(nodulosState)),
     nodIdCount,
     conclText:document.getElementById('concl-text')?.value||'',
+    mostrarConduta: !!document.getElementById('chk-conduta')?.checked,
+    comparacao: TD.comparacao.estado(),
     sigName:getVal('sig-name'), sigQual:getVal('sig-qual'), sigCrm:getVal('sig-crmrqe')
   };
 }
@@ -1413,6 +1432,8 @@ function patRestore(snap) {
   s('sig-name',snap.sigName||'DRA. DIMONA MACÊDO'); 
   s('sig-qual',snap.sigQual||'Endocrinologista'); 
   s('sig-crmrqe',snap.sigCrm||'CRM-BA 27.596 / RQE 17.530');
+  TD.comparacao.restaurar(snap.comparacao||null);
+  const cc=document.getElementById('chk-conduta'); if(cc) cc.checked = snap.mostrarConduta!==undefined ? !!snap.mostrarConduta : TD.config().condutaPadrao!==false;
   computeVolumes(); render();
 }
 function syncChipsUI() {
@@ -1462,6 +1483,8 @@ function limparForm() {
   COMMENTS.forEach(c=>commentsState[c.id]=c.active);
   nodulosState=[]; nodIdCount=0;
   buildDescSegs(); buildConclChips(); buildComments(); syncChipsUI(); renderNodulos();
+  TD.comparacao.restaurar(null);
+  const cc=document.getElementById('chk-conduta'); if(cc) cc.checked = TD.config().condutaPadrao!==false;
   computeVolumes(); render();
 }
 function abrirBanco() {
@@ -1582,6 +1605,15 @@ function exportarTodosJSON() {
 }
 
 
+
+// Comparação com o exame anterior (lógica em comum.js)
+function compSnap() {
+  return { id: document._currentPatId || null, paciente: getVal('paciente'), data: getVal('data'),
+    ld_comp: getVal('ld_comp'), ld_larg: getVal('ld_larg'), ld_esp: getVal('ld_esp'),
+    le_comp: getVal('le_comp'), le_larg: getVal('le_larg'), le_esp: getVal('le_esp'), nodulosState };
+}
+TD.comparacao.configurar({ snap: compSnap, aoMudar: () => render() });
+document.getElementById('chk-conduta').checked = TD.config().condutaPadrao !== false;
 
 // INIT
 init();

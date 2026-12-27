@@ -28,6 +28,7 @@
     linhaInferior: 'CRM-BA 27596 · Endocrinologia',
     rubricaLargura: 24,  // mm: largura da rubrica sobre o carimbo (estilo fluxus)
     rubricaSobre: 10,    // mm que a rubrica desce sobre o carimbo
+    condutaPadrao: true, // incluir a coluna de conduta (ACR) na tabela TI-RADS do laudo novo
     icp: false           // linha "Assinado digitalmente (ICP-Brasil)": só se o PDF for assinado com certificado
   };
 
@@ -160,6 +161,7 @@
     document._currentPatId = null;
     setCampo('data', hoje());
     setCampo('numExame', '');
+    restaurarComparacao(null); // o exame de origem vira o anterior a comparar
     if (typeof window.render === 'function') window.render();
     aviso('📄 Exame novo criado a partir do anterior. Atualize os dados e salve.');
   }
@@ -421,6 +423,10 @@
               <input type="checkbox" data-campo="assinarPadrao" style="width:16px;height:16px;accent-color:var(--accent)">
               Marcar "Incluir assinatura e carimbo" em todo laudo novo
             </label>
+            <label style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;margin-top:6px">
+              <input type="checkbox" data-campo="condutaPadrao" style="width:16px;height:16px;accent-color:var(--accent)">
+              Incluir a conduta (ACR) na tabela TI-RADS de todo laudo novo
+            </label>
             <label data-grupo="imagem" style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;margin-top:6px">
               <input type="checkbox" data-campo="ocultarTexto" style="width:16px;height:16px;accent-color:var(--accent)">
               A imagem já tem carimbo: esconder linha, nome e CRM abaixo dela
@@ -521,7 +527,7 @@
   function atualizarPrevia() {
     const r = rascunho;
     ['nome', 'qual', 'crm', 'executante', 'carimboNome', 'carimboCrm', 'nomeCompleto', 'linhaInferior'].forEach(k => { if (document.activeElement !== q(k)) q(k).value = r[k] || ''; });
-    q('estilo').value = r.estilo; q('icp').checked = !!r.icp;
+    q('estilo').value = r.estilo; q('icp').checked = !!r.icp; q('condutaPadrao').checked = r.condutaPadrao !== false;
     const fx = r.estilo === 'fluxus';
     modal.querySelectorAll('[data-grupo="fluxus"]').forEach(el => { el.style.display = fx ? '' : 'none'; });
     modal.querySelectorAll('[data-grupo="imagem"]').forEach(el => { el.style.display = fx ? 'none' : ''; });
@@ -646,6 +652,7 @@
       const r = est.resultado || {};
       if (primeira && (r.novos || r.atualizados)) aviso(`☁ ${r.novos + r.atualizados} exame(s) deste computador enviado(s) para o servidor.`);
       atualizarSugestoes();
+      atualizarComparacao();
       return est;
     })().catch(e => { ultimoErro = e.message; return null; })
       .finally(() => { sincronizando = null; atualizarIndicador(); });
@@ -843,11 +850,219 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciarBanco); else iniciarBanco();
 
+  /* ---------- Fase 3: TI-RADS (ACR 2017), conduta e comparação com o exame anterior ---------- */
+  // Focos ecogênicos somam entre tipos diferentes (ACR); "Nenhum" é exclusivo.
+  const FOCOS = [['Nenhum/cauda cometa', 0], ['Macrocalcificações', 1], ['Calcificação periférica', 2], ['Puntiformes', 3]];
+  const SEGUIMENTO = { // [PAAF a partir de (mm), seguimento a partir de (mm), seguimento]
+    TR3: [25, 15, 'US em 1, 3 e 5 anos'],
+    TR4: [15, 10, 'US em 1, 2, 3 e 5 anos'],
+    TR5: [10, 5, 'US anual por até 5 anos']
+  };
+  function medidasMM(n) {
+    return ['eixo_c', 'eixo_l', 'eixo_e'].map(k => {
+      const mm = parseFloat(n[k + '_mm']);
+      return mm > 0 ? mm : (parseFloat(n[k]) || 0) * 10;
+    });
+  }
+  function focosSel(n) {
+    if (Array.isArray(n.focos_sel)) return n.focos_sel;
+    return n.focos_label ? [n.focos_label] : [];
+  }
+  function alternarFoco(n, rotulo) {
+    let sel = focosSel(n).slice();
+    if (rotulo === FOCOS[0][0]) sel = sel.includes(rotulo) ? [] : [rotulo];
+    else {
+      sel = sel.filter(x => x !== FOCOS[0][0]);
+      sel = sel.includes(rotulo) ? sel.filter(x => x !== rotulo) : sel.concat(rotulo);
+    }
+    sel = FOCOS.map(f => f[0]).filter(r => sel.includes(r)); // ordem fixa
+    n.focos_sel = sel;
+    n.focos_pts = sel.reduce((s, r) => s + (FOCOS.find(f => f[0] === r) || [0, 0])[1], 0);
+    n.focos_label = sel.join(', ');
+  }
+  function fmtMM(mm) { return (mm / 10).toFixed(1).replace('.', ',') + ' cm'; }
+  function tiradsConduta(cat, maiorMM) {
+    if (cat === 'TR1' || cat === 'TR2') return { curta: 'Sem PAAF', longa: 'Sem indicação de PAAF ou de seguimento.' };
+    const s = SEGUIMENTO[cat];
+    if (!s) return { curta: '—', longa: '' };
+    if (!maiorMM) return { curta: '—', longa: 'Informe as medidas para definir a conduta.' };
+    if (maiorMM >= s[0]) return { curta: 'PAAF indicada', longa: `PAAF recomendada (${cat} ≥ ${fmtMM(s[0])}).` };
+    if (maiorMM >= s[1]) return { curta: s[2], longa: `Seguimento ultrassonográfico: ${s[2].replace(/^US /, '')} (${cat} ≥ ${fmtMM(s[1])}).` };
+    return { curta: 'Sem PAAF', longa: `Sem indicação de PAAF ou de seguimento (${cat} < ${fmtMM(s[1])}).` };
+  }
+  /** Pontos, categoria e conduta ACR de um nódulo. Espongiforme: 0 ponto, sem somar as demais características. */
+  function tirads(n) {
+    const espongiforme = n.comp_label === 'Espongiforme';
+    const total = espongiforme ? 0
+      : (n.comp_pts || 0) + (n.ecog_pts || 0) + (n.forma_pts || 0) + (n.margens_pts || 0) + (n.focos_pts || 0);
+    const cat = total === 0 ? 'TR1' : total <= 2 ? 'TR2' : total === 3 ? 'TR3' : total <= 6 ? 'TR4' : 'TR5';
+    const maior = Math.max(...medidasMM(n));
+    const c = tiradsConduta(cat, maior);
+    return { total, cat, conduta: c.longa, curta: c.curta, espongiforme };
+  }
+
+  /* Crescimento pelo critério ACR: ≥ 20% (e ≥ 2 mm) em pelo menos 2 dimensões, ou ≥ 50% no volume */
+  function crescimento(ant, atu) {
+    if (ant.some(v => !v) || atu.some(v => !v)) return null;
+    const dims = atu.filter((v, i) => v - ant[i] >= 2 && v >= ant[i] * 1.2).length;
+    const vA = ant[0] * ant[1] * ant[2], vB = atu[0] * atu[1] * atu[2];
+    const dv = (vB - vA) / vA;
+    const status = (dims >= 2 || dv >= 0.5) ? 'crescimento' : dv <= -0.5 ? 'reducao' : 'estavel';
+    return { status, dv };
+  }
+  const STATUS = {
+    crescimento: ['Crescimento significativo', 'crescimento significativo (critério ACR)'],
+    reducao: ['Redução', 'redução volumétrica'],
+    estavel: ['Estável', 'sem crescimento significativo (critério ACR)']
+  };
+
+  function volLobo(c, l, e) {
+    const cm = v => { v = parseFloat(v); return v ? parseFloat((v / 10).toFixed(1)) : 0; };
+    c = cm(c); l = cm(l); e = cm(e);
+    return (c && l && e) ? parseFloat((c * l * e * 0.523).toFixed(1)) : null;
+  }
+  function volumes(s) {
+    const ld = volLobo(s.ld_comp, s.ld_larg, s.ld_esp), le = volLobo(s.le_comp, s.le_larg, s.le_esp);
+    return { ld, le, total: (ld !== null && le !== null) ? parseFloat((ld + le).toFixed(1)) : null };
+  }
+  function dataBR(d) { return d ? String(d).split('-').reverse().join('/') : '—'; }
+  function locNod(n) {
+    if (n.lobo === 'Istmo') return 'istmo';
+    return `${(n.polo || '').toLowerCase()} do lobo ${n.lobo === 'D' ? 'direito' : 'esquerdo'}`.trim();
+  }
+  function medidasTxt(mm) { return mm.every(v => v) ? mm.map(v => (v / 10).toFixed(1)).join(' × ') + ' cm' : 'sem medidas'; }
+
+  const comp = { api: null, exameId: '', mapa: {}, noLaudo: true, ultimoHTML: '' };
+  function examesDoPaciente(nome, idAtual) {
+    const k = chaveNome(nome);
+    if (!k) return [];
+    return lerBanco().filter(e => !e.excluido_em && String(e.id) !== String(idAtual || '')
+      && chaveNome(e.paciente) === k && /^tireoide/.test(e.tipoExame || 'tireoide_doppler'))
+      .sort((a, b) => (b.data || '').localeCompare(a.data || '') || String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+  }
+  /** Calcula a comparação a partir do exame atual (snap) e do anterior escolhido. */
+  function calcularComparacao() {
+    if (!comp.api) return null;
+    const snap = comp.api.snap();
+    const lista = examesDoPaciente(snap.paciente, snap.id);
+    let ant = null;
+    if (comp.exameId === 'nenhum') ant = null;
+    else if (comp.exameId) ant = lista.find(e => String(e.id) === String(comp.exameId)) || null;
+    if (!ant && comp.exameId !== 'nenhum') ant = lista.find(e => !snap.data || !e.data || e.data < snap.data) || null;
+    if (!ant) return { snap, lista, ant: null };
+    const antNods = (ant.nodulosState || []).map((n, i) => ({ n, i, mm: medidasMM(n) }));
+    const usados = new Set();
+    const pares = (snap.nodulosState || []).map((n, i) => {
+      let escolha = comp.mapa[n.id];
+      let a = null;
+      if (escolha === 'novo') a = null;
+      else if (escolha !== undefined && escolha !== '') a = antNods.find(x => String(x.i) === String(escolha) && !usados.has(x.i)) || null;
+      else { // sugestão: mesmo lobo, de preferência o mesmo terço
+        const livres = antNods.filter(x => !usados.has(x.i) && x.n.lobo === n.lobo);
+        a = livres.find(x => x.n.polo === n.polo) || livres[0] || null;
+        escolha = '';
+      }
+      if (a) usados.add(a.i);
+      const mm = medidasMM(n);
+      return { n, i, mm, a, auto: escolha === '', cresc: a ? crescimento(a.mm, mm) : null };
+    });
+    const soAnteriores = antNods.filter(x => !usados.has(x.i));
+    return { snap, lista, ant, pares, soAnteriores, volAnt: volumes(ant), volAtu: volumes(snap) };
+  }
+  function variacao(a, b) {
+    if (a == null || b == null) return '—';
+    if (!a) return '—';
+    const p = Math.round((b - a) / a * 100);
+    return (p > 0 ? '+' : '') + p + '%';
+  }
+  function painelComparacaoHTML(r) {
+    if (!r) return '';
+    if (!chaveNome(r.snap.paciente)) return '<div class="td-comp-vazio">Preencha o nome do paciente para comparar com exames anteriores.</div>';
+    if (!r.lista.length) return '<div class="td-comp-vazio">Nenhum exame anterior de tireoide salvo para este paciente.</div>';
+    const tipoTxt = t => t === 'tireoide_sem_doppler' ? 'sem Doppler' : 'com Doppler';
+    let h = `<div class="lbl">Exame anterior</div>
+      <select data-comp="exame">
+        <option value="nenhum" ${!r.ant ? 'selected' : ''}>Não comparar</option>
+        ${r.lista.map(e => `<option value="${esc(e.id)}" ${r.ant && String(r.ant.id) === String(e.id) ? 'selected' : ''}>${dataBR(e.data)} · tireoide ${tipoTxt(e.tipoExame)}${(e.nodulosState || []).length ? ' · ' + e.nodulosState.length + ' nódulo(s)' : ''}</option>`).join('')}
+      </select>`;
+    if (!r.ant) return h;
+    const v = r.volAnt, w = r.volAtu, ml = x => x == null ? '—' : String(x) + ' ml';
+    h += `<table class="td-comp-tab"><thead><tr><th>Volume</th><th>${dataBR(r.ant.data)}</th><th>Atual</th><th>Variação</th></tr></thead><tbody>
+      <tr><td>Lobo direito</td><td>${ml(v.ld)}</td><td>${ml(w.ld)}</td><td>${variacao(v.ld, w.ld)}</td></tr>
+      <tr><td>Lobo esquerdo</td><td>${ml(v.le)}</td><td>${ml(w.le)}</td><td>${variacao(v.le, w.le)}</td></tr>
+      <tr><td><b>Total</b></td><td>${ml(v.total)}</td><td>${ml(w.total)}</td><td>${variacao(v.total, w.total)}</td></tr>
+    </tbody></table>`;
+    const antNods = r.ant.nodulosState || [];
+    h += r.pares.map(p => {
+      const ops = `<option value="novo" ${!p.a ? 'selected' : ''}>Nódulo novo</option>` + antNods.map((a, j) =>
+        `<option value="${j}" ${p.a && p.a.i === j ? 'selected' : ''}>Anterior N${j + 1}: ${esc(locNod(a))}, ${medidasTxt(medidasMM(a))}</option>`).join('');
+      const st = p.cresc ? `<span class="td-comp-st td-st-${p.cresc.status}">${STATUS[p.cresc.status][0]} (vol. ${variacao(1, 1 + p.cresc.dv)})</span>`
+        : p.a ? '<span class="td-comp-st">Faltam medidas</span>' : '<span class="td-comp-st td-st-novo">Novo</span>';
+      return `<div class="td-comp-nod">
+        <div><b>N${p.i + 1}</b> · ${esc(locNod(p.n))} · ${medidasTxt(p.mm)} ${st}</div>
+        <select data-comp-nod="${esc(p.n.id)}">${ops}</select>
+        ${p.auto && p.a ? '<div class="td-comp-dica">Pareamento sugerido pelo lobo e terço: confira.</div>' : ''}
+      </div>`;
+    }).join('');
+    if (r.soAnteriores.length) h += `<div class="td-comp-dica">Sem par no exame atual: ${r.soAnteriores.map(x => `N${x.i + 1} anterior (${esc(locNod(x.n))}, ${medidasTxt(x.mm)})`).join('; ')}. Sai no laudo como "não identificado no presente exame".</div>`;
+    h += `<label class="td-comp-chk"><input type="checkbox" data-comp="laudo" ${comp.noLaudo ? 'checked' : ''}> Incluir a comparação no laudo</label>`;
+    return h;
+  }
+  function atualizarComparacao() {
+    const box = document.getElementById('comparacao-box');
+    if (!box || !comp.api) return;
+    const html = painelComparacaoHTML(calcularComparacao());
+    if (html !== comp.ultimoHTML) { box.innerHTML = html; comp.ultimoHTML = html; }
+  }
+  function configurarComparacao(api) {
+    comp.api = api;
+    const box = document.getElementById('comparacao-box');
+    if (box) box.addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.comp === 'exame') { comp.exameId = t.value; comp.mapa = {}; }
+      else if (t.dataset.comp === 'laudo') comp.noLaudo = t.checked;
+      else if (t.dataset.compNod !== undefined) comp.mapa[t.dataset.compNod] = t.value;
+      else return;
+      api.aoMudar();
+    });
+  }
+  function estadoComparacao() {
+    // guarda o exame e o pareamento efetivos, para o laudo reabrir igual
+    const r = calcularComparacao();
+    const mapa = {};
+    if (r && r.ant) r.pares.forEach(p => { mapa[p.n.id] = p.a ? String(p.a.i) : 'novo'; });
+    return { exameId: r && r.ant ? String(r.ant.id) : (comp.exameId === 'nenhum' ? 'nenhum' : ''), mapa, noLaudo: comp.noLaudo };
+  }
+  function restaurarComparacao(e) {
+    comp.exameId = (e && e.exameId) || ''; comp.mapa = (e && e.mapa) || {}; comp.noLaudo = e ? e.noLaudo !== false : true;
+    comp.ultimoHTML = '';
+  }
+  /** Bloco do laudo impresso (vazio se não houver comparação ou se estiver desmarcada). */
+  function laudoComparacaoHTML() {
+    if (!comp.noLaudo) return '';
+    const r = calcularComparacao();
+    if (!r || !r.ant) return '';
+    const linhas = [];
+    const v = r.volAnt, w = r.volAtu, ml = x => String(x) + ' ml';
+    if (v.total != null && w.total != null) linhas.push(`Volume tireoidiano total: ${ml(v.total)} no exame anterior; ${ml(w.total)} no atual (${variacao(v.total, w.total)}).`);
+    r.pares.forEach(p => {
+      if (!p.a) linhas.push(`N${p.i + 1}: nódulo novo em relação ao exame anterior.`);
+      else if (!p.cresc) linhas.push(`N${p.i + 1}: corresponde ao nódulo N${p.a.i + 1} do exame anterior (${medidasTxt(p.a.mm)}).`);
+      else linhas.push(`N${p.i + 1}: previamente ${medidasTxt(p.a.mm)}; atualmente ${medidasTxt(p.mm)} — ${STATUS[p.cresc.status][1]}.`);
+    });
+    r.soAnteriores.forEach(x => linhas.push(`Nódulo descrito no exame anterior no ${locNod(x.n)} (${medidasTxt(x.mm)}) não identificado no presente exame.`));
+    if (!linhas.length) return '';
+    return `<div class="sec-titulo">Comparação com exame anterior (${dataBR(r.ant.data)})</div>
+      <div class="td-comp-laudo">${linhas.map(l => `<p>${esc(l)}</p>`).join('')}</div>`;
+  }
+  const comparacao = { configurar: configurarComparacao, atualizar: atualizarComparacao, estado: estadoComparacao, restaurar: restaurarComparacao, laudoHTML: laudoComparacaoHTML };
+
   /* ---------- API pública ---------- */
   window.TD = {
     config, iniciarPagina, assinaturaHTML, imprimir, abrirConfig, hoje, virarNovoExame,
     driveFalhou, nenhumExclusivo, rotulosChips, alternarLinhaConclusao,
     exportarExame, importarExame, importarBanco, exportarBanco, mesclarBanco, aviso,
-    salvarExame, excluirExame, sincronizar, abrirLixeira, trazerDoDrive, chaveNome
+    salvarExame, excluirExame, sincronizar, abrirLixeira, trazerDoDrive, chaveNome,
+    tirads, alternarFoco, focosSel, FOCOS, comparacao, esc
   };
 })();

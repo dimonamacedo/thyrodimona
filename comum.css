@@ -64,3 +64,20 @@
   .a4 ~ .a4{break-before:page;page-break-before:always}
   *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
 }
+
+/* Fase 3: comparação com o exame anterior (painel de edição e laudo) */
+#comparacao-box{background:var(--panel2,#1d2630);border:1px solid var(--line,#2a3642);border-radius:6px;padding:8px 10px;font-size:12.5px}
+#comparacao-box select{width:100%;margin:2px 0 6px}
+.td-comp-vazio{color:var(--dim,#9aa9b8);font-size:12px}
+.td-comp-tab{width:100%;border-collapse:collapse;margin:4px 0 8px;font-size:12px}
+.td-comp-tab th,.td-comp-tab td{border-bottom:1px solid var(--line,#2a3642);padding:3px 4px;text-align:left}
+.td-comp-tab th{color:var(--dim,#9aa9b8);font-weight:600}
+.td-comp-nod{border-top:1px dashed var(--line,#2a3642);padding-top:6px;margin-top:4px}
+.td-comp-st{display:inline-block;margin-left:4px;padding:0 6px;border-radius:4px;font-size:11px;background:#2a3642;color:#e8edf2}
+.td-st-crescimento{background:#5a1e1a;color:#ffb3ad}
+.td-st-reducao,.td-st-estavel{background:#1a3a22;color:#8fe3a8}
+.td-st-novo{background:#3a2a10;color:#f5c26b}
+.td-comp-dica{font-size:11px;color:var(--dim,#9aa9b8);font-style:italic;margin:2px 0 4px}
+.td-comp-chk{display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer}
+.td-comp-laudo{font-size:10pt;color:#000;line-height:1.4;text-align:justify}
+.td-comp-laudo p{margin:0 0 1.2mm}
