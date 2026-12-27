@@ -223,6 +223,17 @@
   /* ---------- Conclusão ---------- */
   const LINHAS_NORMAIS = ['Tireoide de aspecto ultrassonográfico normal.', 'Exame de aspecto ultrassonográfico normal.'];
 
+  /** Tira "aspecto normal" da conclusão quando ela (ou a descrição) traz uma alteração. */
+  function tirarNormalContraditorio(ta, alteracoes, haAlteracao) {
+    if (!ta) return false;
+    const linhas = ta.value.split('\n');
+    if (!linhas.some(l => LINHAS_NORMAIS.includes(l.trim()))) return false;
+    const conjunto = new Set(alteracoes);
+    if (!haAlteracao && !linhas.some(l => conjunto.has(l.trim()))) return false;
+    ta.value = linhas.filter(l => !LINHAS_NORMAIS.includes(l.trim())).join('\n');
+    return true;
+  }
+
   /** Liga/desliga uma linha na conclusão sem apagar o resto do texto. */
   function alternarLinhaConclusao(rotulo, ligada, ehNormal) {
     const ta = document.getElementById('concl-text');
@@ -1476,6 +1487,6 @@
     exportarExame, importarExame, importarBanco, exportarBanco, mesclarBanco, aviso,
     salvarExame, excluirExame, sincronizar, abrirLixeira, trazerDoDrive, chaveNome,
     tirads, alternarFoco, focosSel, FOCOS, comparacao, esc,
-    erro, registrarTela, marcarLimpo, abrirBanco, fecharBanco, renderBanco, abrirExame, excluirDoBanco, alternarTema, TELAS, paginar
+    erro, registrarTela, marcarLimpo, abrirBanco, fecharBanco, renderBanco, abrirExame, excluirDoBanco, alternarTema, TELAS, paginar, tirarNormalContraditorio
   };
 })();

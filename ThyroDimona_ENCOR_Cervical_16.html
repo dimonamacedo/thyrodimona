@@ -1028,7 +1028,7 @@ function toggleConclChip(el) {
   conclChipsState[id] = !conclChipsState[id];
   el.classList.toggle('on', conclChipsState[id]);
   const chip = CONCL_CHIPS.find(c=>c.id===id);
-  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal');
+  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal' || id==='cc_corr_lab' || id==='cc_corr_clinica'); // correlação não contradiz "normal"
   render();
 }
 
@@ -1143,6 +1143,15 @@ function updateAutoConclusion() {
 function getVal(id,def='') { const el=document.getElementById(id); return el?el.value.trim()||def:def; }
 
 function render() {
+  { // "aspecto normal" não convive com uma linha de alteração na conclusão
+    const comPonto = t => /[.!?]$/.test(t) ? t : t + '.';
+    const alt = [...CONCL_CHIPS.filter(c => c.id !== 'cc_normal' && c.id !== 'cc_corr_clinica').map(c => comPonto(c.l)),
+      ...AUTO_CONCL_LINES.filter(l => l !== 'Exame de aspecto ultrassonográfico normal.')];
+    if (TD.tirarNormalContraditorio(document.getElementById('concl-text'), alt, false) && conclChipsState.cc_normal) {
+      conclChipsState.cc_normal = false;
+      document.querySelector('.concl-chip[data-id="cc_normal"]')?.classList.remove('on');
+    }
+  }
   const paciente  = getVal('paciente','—');
   const idade     = getVal('idade','—');
   const sexo      = getVal('sexo','F')==='F'?'Feminino':'Masculino';

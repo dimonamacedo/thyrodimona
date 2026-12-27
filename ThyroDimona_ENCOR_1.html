@@ -582,6 +582,32 @@ const AUTO_CONCL_LINES = [
   ...(COM_DOPPLER ? ['Aumento da velocidade de pico sistólico nas artérias tireoidianas inferiores, achado sugestivo de doença de Graves.'] : [])
 ];
 
+/* Linhas de conclusão que indicam alteração (não podem conviver com "aspecto normal") */
+function alteracoesConclusao() {
+  const comPonto = t => /[.!?]$/.test(t) ? t : t + '.';
+  return [
+    ...CONCL_CHIPS.filter(c => c.id !== 'cc_normal' && c.id !== 'cc_corr_lab').map(c => comPonto(c.l)),
+    ...AUTO_CONCL_LINES.filter(l => l !== 'Tireoide de aspecto ultrassonográfico normal.'),
+    ...FINDINGS_LIB.flatMap(f => (f.concl || '').split('\n').map(l => l.trim()).filter(Boolean))
+  ];
+}
+/* Parênquima descrito como alterado (achado de ecotextura ou Doppler do parênquima não normal) */
+function parenquimaAlterado() {
+  const def = (DESC_LIB.find(s => s.key === 'ecotex') || {}).def;
+  const t = descState.ecotex?.text || def;
+  const ecotex = t !== def && (FINDINGS_LIB.some(f => f.seg === 'ecotex' && f.desc === t) || /heterog/i.test(t));
+  const doppler = Object.entries(chipsState.doppler_par || {}).some(([k, v]) => v && k !== 'dp_normal');
+  const chips = CONCL_CHIPS.some(c => c.id !== 'cc_normal' && c.id !== 'cc_corr_lab' && conclChipsState[c.id]);
+  return ecotex || doppler || chips;
+}
+function semNormalContraditorio() {
+  const ta = document.getElementById('concl-text');
+  if (TD.tirarNormalContraditorio(ta, alteracoesConclusao(), parenquimaAlterado()) && conclChipsState.cc_normal) {
+    conclChipsState.cc_normal = false;
+    document.querySelector('.concl-chip[data-id="cc_normal"]')?.classList.remove('on');
+  }
+}
+
 function updateAutoConclusion() {
   const conclEl = document.getElementById('concl-text');
   if (!conclEl) return;
@@ -601,7 +627,10 @@ function updateAutoConclusion() {
   const psvD = parseFloat(document.getElementById('psv_ati_d')?.value)||0;
   const psvE = parseFloat(document.getElementById('psv_ati_e')?.value)||0;
   const psvElevado = psvD>=40 || psvE>=40;
-  const temAlteracao = temNodulo || nLinfoSusp > 0 || temAumentada || temReduzida || psvElevado;
+  const conclAtual = conclEl.value.split('\n').map(l => l.trim());
+  const alt = new Set(alteracoesConclusao());
+  const temAlteracao = temNodulo || nLinfoSusp > 0 || temAumentada || temReduzida || psvElevado
+    || parenquimaAlterado() || conclAtual.some(l => alt.has(l));
   const shouldHave = [];
   if (!temAlteracao) shouldHave.push('Tireoide de aspecto ultrassonográfico normal.');
   if (nodulosState.length === 1) shouldHave.push('Nódulo tireoidiano.');
@@ -1069,7 +1098,7 @@ function toggleConclChip(el) {
   conclChipsState[id] = !conclChipsState[id];
   el.classList.toggle('on', conclChipsState[id]);
   const chip = CONCL_CHIPS.find(c=>c.id===id);
-  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal');
+  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal' || id==='cc_corr_lab' || id==='cc_corr_clinica'); // correlação não contradiz "normal"
   render();
 }
 
@@ -1091,6 +1120,7 @@ function getVolVal(id) { const el=document.getElementById(id); return el?el.text
 function render() {
   TD.comparacao.atualizar();
   TD.comparacao.aplicarNota(document.getElementById('concl-text'));
+  semNormalContraditorio();
   const paciente = getVal('paciente','—');
   const idade = getVal('idade','—');
   const sexo = getVal('sexo','F')==='F'?'Feminino':'Masculino';
