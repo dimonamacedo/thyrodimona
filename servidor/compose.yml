@@ -1,0 +1,59 @@
+# ThyroDimona (laudos de US de tireoide e cervical): https://laudos.dradimonamacedo.com.br
+# Projeto Docker próprio ("laudos"), separado dos outros sistemas. Tudo atrás de usuário e senha.
+# No servidor, pasta ~/laudos (este arquivo é copiado para lá):
+#   site/      cópia deste repositório (git pull para atualizar; o serviço "pagina" lê o servidor daqui)
+#   privado/   rubrica.png (assinatura da médica). NUNCA vai para o GitHub.
+#   segredo/   senha.txt (usuário + hash scrypt), restic_senha.txt (cifra das cópias), rclone.conf (Google Drive)
+#   dados/     exames.sqlite e as cópias do dia (copias/)
+# Comandos:  cd ~/laudos && docker compose up -d --build
+#            docker compose exec copia copia.sh agora | estado
+name: laudos
+
+x-seguro: &seguro
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  pagina:
+    <<: *seguro
+    image: node:24-alpine
+    pull_policy: never
+    command: ["node", "/app/site/servidor/servidor.mjs"]
+    user: "1000:1000"
+    working_dir: /app
+    volumes:
+      - ./site:/app/site:ro
+      - ./privado:/app/privado:ro
+      - ./segredo/senha.txt:/app/segredo/senha.txt:ro
+      - ./dados:/app/dados
+    mem_limit: 160m
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.laudos-dra.rule: Host(`laudos.dradimonamacedo.com.br`)
+      traefik.http.routers.laudos-dra.entrypoints: websecure
+      traefik.http.routers.laudos-dra.tls.certresolver: letsencrypt
+      traefik.http.services.laudos-dra.loadbalancer.server.port: "8080"
+
+  copia:
+    <<: *seguro
+    build: { context: ./site/servidor/copia }
+    image: laudos-copia:atual
+    environment:
+      RESTIC_PASSWORD_FILE: /s/restic_senha.txt
+    volumes:
+      - ./dados/copias:/dados/copias:ro
+      - ./segredo/restic_senha.txt:/s/restic_senha.txt:ro
+      - ./segredo/rclone.conf:/s/rclone.conf:ro
+      - copias:/backup
+    tmpfs: ["/tmp:size=512m"]
+    mem_limit: 256m
+    healthcheck:
+      # saudável se a última cópia completa (com restauração conferida) tem menos de 26 horas
+      test: ["CMD-SHELL", "test -f /backup/ultimo-ok && test $$(( $$(date +%s) - $$(stat -c %Y /backup/ultimo-ok) )) -lt 93600"]
+      interval: 1h
+      start_period: 5m
+
+volumes:
+  copias: {}

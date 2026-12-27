@@ -286,15 +286,18 @@
       else iguais++;
     });
     if (!confirm(`Backup com ${validos.length} exame(s):\n• ${novos} novo(s)\n• ${atualizados} mais recente(s) que os deste computador\n• ${iguais} já existente(s) (mantidos)\n\nImportar?`)) return;
-    try {
-      localStorage.setItem(BANCO_KEY, JSON.stringify(Array.from(porId.values())));
-    } catch (e) {
-      alert('Não foi possível importar: o espaço do navegador está cheio.'); return;
+    if (servidor === true) {
+      chamar('POST', 'api/sincronizar', { exames: validos, origem: 'importacao' })
+        .then(est => sincronizar().then(() => {
+          const r = est.resultado || {};
+          if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
+          aviso(`📥 Backup importado no servidor: ${r.novos || 0} novo(s), ${r.atualizados || 0} atualizado(s).`);
+        }))
+        .catch(() => alert('Sem conexão com o servidor agora. Tente importar de novo em instantes.'));
+      return;
     }
+    if (!gravarBanco(Array.from(porId.values()))) { alert('Não foi possível importar: o espaço do navegador está cheio.'); return; }
     if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
-    let drive = false;
-    try { drive = !!gdriveToken; } catch (e) { /* tela sem Drive */ }
-    if (drive && typeof window.salvarNoDriveQuieto === 'function') window.salvarNoDriveQuieto();
     aviso(`📥 Banco importado: ${novos} novo(s), ${atualizados} atualizado(s). Total: ${porId.size} exame(s).`);
   }
 
@@ -579,10 +582,272 @@
     aviso('✅ Configurações salvas.');
   }
 
+
+  /* ---------- Banco de exames no servidor (Fase 2) ----------
+     O servidor é a fonte da verdade. O navegador guarda uma cópia (BANCO_KEY) para as telas e uma fila do que
+     ainda não chegou ao servidor (sem internet, servidor fora): nada se perde e tudo é reenviado sozinho.
+     Sem servidor (GitHub Pages, arquivo aberto no computador) o sistema funciona como antes, só no navegador. */
+  const PEND_KEY = 'thyrodimona_pendentes_v1';
+  const SINC_KEY = 'thyrodimona_sinc_v1';
+  let servidor = null;       // null: ainda não sei · true: banco no servidor · false: só no navegador
+  let sincronizando = null;
+
+  function lerJSON(k, padrao) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? padrao : v; } catch (e) { return padrao; } }
+  function lerBanco() { const v = lerJSON(BANCO_KEY, []); return Array.isArray(v) ? v : []; }
+  function gravarBanco(db) {
+    try { localStorage.setItem(BANCO_KEY, JSON.stringify(db)); return true; }
+    catch (e) { console.warn('cópia local cheia', e); return false; }
+  }
+  function lerPend() { const p = lerJSON(PEND_KEY, {}); return { salvar: Array.isArray(p.salvar) ? p.salvar.map(String) : [], excluir: Array.isArray(p.excluir) ? p.excluir : [] }; }
+  function gravarPend(p) { localStorage.setItem(PEND_KEY, JSON.stringify(p)); atualizarIndicador(); }
+  function nPend() { const p = lerPend(); return p.salvar.length + p.excluir.length; }
+
+  async function chamar(metodo, url, corpo) {
+    let r;
+    try {
+      r = await fetch(url, { method: metodo, credentials: 'same-origin', cache: 'no-store',
+        headers: corpo ? { 'Content-Type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined });
+    } catch (e) { throw new Error('sem-conexao'); }
+    const tipo = r.headers.get('content-type') || '';
+    if (!tipo.includes('application/json')) {
+      if (r.status === 401) throw new Error('login');
+      if ([429, 502, 503, 504].includes(r.status)) throw new Error('sem-conexao'); // servidor fora do ar por um momento
+      servidor = false; throw new Error('sem-servidor');
+    }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    servidor = true;
+    return r.json();
+  }
+
+  /** Envia a fila (e, na primeira vez neste navegador, tudo o que ele tem) e traz o banco atualizado. */
+  function sincronizar() {
+    if (servidor === false) return Promise.resolve(null);
+    if (sincronizando) return sincronizando;
+    sincronizando = (async () => {
+      const pend = lerPend();
+      const primeira = !localStorage.getItem(SINC_KEY);
+      const db = lerBanco();
+      const idsPend = new Set(pend.salvar);
+      const enviar = primeira ? db : db.filter(e => idsPend.has(String(e.id)));
+      const exclEnviadas = pend.excluir.slice();
+      const est = await chamar('POST', 'api/sincronizar', { exames: enviar, excluir: exclEnviadas, origem: primeira ? 'importacao' : 'salvar' });
+      // o que foi salvo ou excluído enquanto a sincronização corria continua na fila
+      const versaoEnviada = new Map(enviar.map(e => [String(e.id), e.savedAt]));
+      const local = new Map(lerBanco().map(e => [String(e.id), e]));
+      const agora = lerPend();
+      const restoSalvar = agora.salvar.filter(id => { const e = local.get(id); return !(e && versaoEnviada.has(id) && versaoEnviada.get(id) === e.savedAt); });
+      const restoExcluir = agora.excluir.filter(x => !exclEnviadas.some(y => String(y.id) === String(x.id) && y.em === x.em));
+      const porId = new Map(est.exames.map(e => [String(e.id), e]));
+      restoSalvar.forEach(id => { const e = local.get(id); if (e) porId.set(id, e); });
+      restoExcluir.forEach(x => porId.delete(String(x.id)));
+      gravarBanco(Array.from(porId.values()));
+      gravarPend({ salvar: restoSalvar, excluir: restoExcluir });
+      localStorage.setItem(SINC_KEY, est.agora);
+      const r = est.resultado || {};
+      if (primeira && (r.novos || r.atualizados)) aviso(`☁ ${r.novos + r.atualizados} exame(s) deste computador enviado(s) para o servidor.`);
+      atualizarSugestoes();
+      return est;
+    })().catch(e => { ultimoErro = e.message; return null; })
+      .finally(() => { sincronizando = null; atualizarIndicador(); });
+    return sincronizando;
+  }
+  let ultimoErro = '';
+
+  /** Salva um exame (chamado pelo botão Salvar das telas). */
+  async function salvarExame(snap) {
+    const db = lerBanco();
+    const i = db.findIndex(p => String(p.id) === String(snap.id));
+    if (i >= 0) db[i] = snap; else db.push(snap);
+    const coube = gravarBanco(db);
+    if (servidor === false) {
+      if (!coube) alert('Não foi possível salvar: o espaço deste navegador está cheio. Exporte um backup pelo Banco.');
+      else aviso('✅ Exame salvo neste navegador: ' + snap.paciente);
+      return;
+    }
+    const id = String(snap.id);
+    const pend = lerPend(); if (!pend.salvar.includes(id)) pend.salvar.push(id); gravarPend(pend);
+    try {
+      const r = await chamar('PUT', 'api/exames/' + encodeURIComponent(id), snap);
+      const p2 = lerPend(); const atual = lerBanco().find(e => String(e.id) === id);
+      if (!atual || atual.savedAt === snap.savedAt) { p2.salvar = p2.salvar.filter(x => x !== id); gravarPend(p2); }
+      if (r.resultado === 'ignorado') {
+        const db2 = lerBanco().filter(e => String(e.id) !== id);
+        if (r.exame) db2.push(r.exame);
+        gravarBanco(db2);
+        alert(r.excluido
+          ? 'Este exame foi para a Lixeira em outro computador depois desta edição, então não foi salvo. Para recuperá-lo: Banco → Lixeira → Restaurar.'
+          : 'Este exame foi alterado em outro computador depois que você o abriu, e a versão de lá foi mantida. A sua cópia ficou guardada no histórico do servidor. Abra o exame de novo pelo Banco para ver a versão atual.');
+        return;
+      }
+      aviso('✅ Exame salvo no servidor: ' + snap.paciente);
+    } catch (e) {
+      if (e.message === 'sem-servidor') aviso('✅ Exame salvo neste navegador: ' + snap.paciente);
+      else if (e.message === 'login') aviso('⚠ Salvo neste computador. O login expirou: recarregue a página (F5) e entre de novo; o exame é enviado em seguida.');
+      else aviso('⚠ Salvo neste computador. Sem conexão com o servidor agora: o exame é enviado sozinho quando a conexão voltar.');
+    }
+  }
+
+  /** Exclui um exame: vai para a Lixeira do servidor (dá para restaurar). */
+  async function excluirExame(id) {
+    id = String(id);
+    gravarBanco(lerBanco().filter(p => String(p.id) !== id));
+    if (servidor === false) { aviso('🗑 Exame excluído.'); return; }
+    const em = new Date().toISOString();
+    const pend = lerPend();
+    pend.salvar = pend.salvar.filter(x => x !== id);
+    pend.excluir.push({ id, em });
+    gravarPend(pend);
+    try {
+      await chamar('DELETE', 'api/exames/' + encodeURIComponent(id) + '?em=' + encodeURIComponent(em));
+      const p2 = lerPend(); p2.excluir = p2.excluir.filter(x => !(String(x.id) === id && x.em === em)); gravarPend(p2);
+      aviso('🗑 Exame movido para a Lixeira (Banco → Lixeira para recuperar).');
+    } catch (e) {
+      aviso('🗑 Excluído neste computador. O servidor é avisado quando a conexão voltar.');
+    }
+  }
+
+  /* Lixeira */
+  let modalLixeira = null;
+  async function abrirLixeira() {
+    if (servidor !== true) { alert('A Lixeira existe só no site com login (laudos.dradimonamacedo.com.br).'); return; }
+    if (!modalLixeira) {
+      modalLixeira = document.createElement('div');
+      modalLixeira.className = 'modal-overlay'; modalLixeira.id = 'td-modal-lixeira';
+      modalLixeira.innerHTML = `<div class="modal td-modal" style="max-width:720px">
+        <button class="modal-close" data-acao="fechar">✕</button>
+        <h2>🗑 Lixeira</h2>
+        <p class="td-sub">Exames excluídos. Nada é apagado de vez: restaure o que foi excluído por engano.</p>
+        <div class="td-lixeira-lista"></div></div>`;
+      document.body.appendChild(modalLixeira);
+      modalLixeira.addEventListener('click', async e => {
+        if (e.target === modalLixeira || e.target.closest('[data-acao=fechar]')) return modalLixeira.classList.remove('open');
+        const b = e.target.closest('[data-restaurar]'); if (!b) return;
+        b.disabled = true; b.textContent = 'Restaurando…';
+        try {
+          await chamar('POST', 'api/exames/' + encodeURIComponent(b.dataset.restaurar) + '/restaurar');
+          await sincronizar();
+          aviso('↩ Exame restaurado. Ele voltou para o Banco.');
+          desenharLixeira();
+          if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
+        } catch (err) { b.disabled = false; b.textContent = '↩ Restaurar'; alert('Não foi possível restaurar agora. Tente de novo.'); }
+      });
+    }
+    modalLixeira.classList.add('open');
+    desenharLixeira();
+  }
+  const ROTULO_TIPO = { tireoide_doppler: 'USG Tireoide com Doppler', tireoide_sem_doppler: 'USG Tireoide sem Doppler', cervical: 'USG Cervical' };
+  async function desenharLixeira() {
+    const lista = modalLixeira.querySelector('.td-lixeira-lista');
+    lista.innerHTML = '<p class="td-sub">Carregando…</p>';
+    try {
+      const { itens } = await chamar('GET', 'api/lixeira');
+      lista.innerHTML = itens.length ? itens.map(x => `<div class="banco-exame-row">
+          <span class="banco-group-name" style="flex:1">${esc(x.paciente || 'Sem nome')}</span>
+          <span class="banco-exame-tipo">${esc(ROTULO_TIPO[x.tipo] || x.tipo || '')}</span>
+          <span class="banco-exame-data">${x.data ? esc(x.data.split('-').reverse().join('/')) : '—'}</span>
+          <span class="td-sub" style="margin:0">excluído em ${esc(new Date(x.excluido_em).toLocaleDateString('pt-BR'))}</span>
+          <button class="banco-exame-btn" data-restaurar="${esc(x.id)}">↩ Restaurar</button></div>`).join('')
+        : '<p class="td-sub">A Lixeira está vazia.</p>';
+    } catch (e) { lista.innerHTML = '<p class="td-sub">Sem conexão com o servidor agora.</p>'; }
+  }
+
+  /* Trazer os exames que estavam no Google Drive (sistema antigo), uma vez */
+  const GD_CLIENTE = '860227220685-ivq0viggbmotcots81f7ke1f3tvi73co.apps.googleusercontent.com';
+  const GD_ARQUIVO = 'thyrodimona_banco.json';
+  function carregarGoogle() {
+    if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+    return new Promise((ok, falha) => {
+      const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client';
+      s.onload = ok; s.onerror = () => falha(new Error('google')); document.head.appendChild(s);
+    });
+  }
+  function trazerDoDrive() {
+    if (servidor !== true) { alert('Disponível só no site com login (laudos.dradimonamacedo.com.br).'); return; }
+    if (!(window.google && google.accounts && google.accounts.oauth2)) {
+      carregarGoogle().then(() => aviso('Pronto. Clique em "Trazer do Google Drive" de novo.')).catch(() => alert('Não consegui falar com o Google. Verifique a internet.'));
+      return;
+    }
+    const cliente = google.accounts.oauth2.initTokenClient({
+      client_id: GD_CLIENTE, scope: 'https://www.googleapis.com/auth/drive.appdata',
+      callback: async resp => {
+        if (resp.error) { alert('O Google não autorizou: ' + resp.error); return; }
+        const cab = { Authorization: 'Bearer ' + resp.access_token };
+        try {
+          aviso('☁ Lendo os exames do Google Drive…');
+          const l = await (await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=' + encodeURIComponent(`name="${GD_ARQUIVO}"`), { headers: cab })).json();
+          const f = l.files && l.files[0];
+          if (!f) { alert('Não há exames guardados no Google Drive desta conta.'); return; }
+          const lista = await (await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', { headers: cab })).json();
+          if (!Array.isArray(lista)) { alert('O arquivo do Google Drive não tem o formato esperado.'); return; }
+          const est = await chamar('POST', 'api/sincronizar', { exames: lista, origem: 'importacao' });
+          const r = est.resultado || {};
+          localStorage.setItem('thyrodimona_drive_trazido', new Date().toISOString());
+          await sincronizar();
+          if (typeof window.renderBanco === 'function' && document.getElementById('banco-body')) window.renderBanco();
+          alert(`Google Drive: ${lista.length} exame(s) lidos.\n• ${r.novos || 0} novo(s) no servidor\n• ${r.atualizados || 0} atualizado(s) (versão do Drive era mais nova)\n• ${lista.length - (r.novos || 0) - (r.atualizados || 0)} já estavam no servidor\n\nO arquivo no Drive não foi apagado.`);
+        } catch (e) { alert('Não foi possível trazer do Google Drive agora: ' + e.message); }
+      }
+    });
+    cliente.requestAccessToken({ prompt: '' });
+  }
+
+  /* Indicador na barra (no lugar do antigo "Conectar Drive") */
+  function atualizarIndicador() {
+    const b = document.getElementById('btn-drive-connect'); if (!b) return;
+    const carga = document.getElementById('btn-drive-load'); if (carga) carga.style.display = 'none';
+    b.removeAttribute('onclick');
+    b.onclick = () => sincronizar().then(r => aviso(r ? '☁ Banco atualizado com o servidor.' : (servidor === false ? 'Sem servidor: os exames ficam só neste navegador.' : '⚠ Sem conexão com o servidor agora.')));
+    const n = nPend();
+    if (servidor === false) { b.textContent = '💾 Neste navegador'; b.title = 'Aberto fora do site com login: os exames ficam só neste navegador.'; b.style.color = ''; b.style.borderColor = ''; return; }
+    if (servidor === null) { b.textContent = '☁ Conectando…'; b.title = ''; return; }
+    if (n || (ultimoErro && ultimoErro !== 'sem-servidor' && !sincronizando)) {
+      b.textContent = n ? `⚠ ${n} a enviar` : '⚠ Sem conexão';
+      b.title = 'Há exames salvos só neste computador. Clique para tentar enviar agora (também tenta sozinho a cada minuto).';
+      b.style.color = 'var(--warn, #e3a33b)'; b.style.borderColor = 'var(--warn, #e3a33b)';
+    } else {
+      b.textContent = '☁ Servidor ✓'; b.title = 'Exames guardados no servidor. Clique para atualizar a lista agora.';
+      b.style.color = 'var(--accent)'; b.style.borderColor = 'var(--accent)';
+    }
+  }
+
+  /* Sugestão de pacientes já atendidos ao digitar o nome */
+  function chaveNome(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function atualizarSugestoes() {
+    const campo = document.getElementById('paciente'); if (!campo) return;
+    let dl = document.getElementById('td-pacientes');
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'td-pacientes'; document.body.appendChild(dl); campo.setAttribute('list', 'td-pacientes'); campo.setAttribute('autocomplete', 'off'); }
+    const vistos = new Map();
+    lerBanco().slice().sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || ''))).forEach(e => { const k = chaveNome(e.paciente); if (k && !vistos.has(k)) vistos.set(k, e.paciente.trim()); });
+    dl.innerHTML = Array.from(vistos.values()).map(n => `<option value="${esc(n)}">`).join('');
+    if (!campo._tdOuvindo) {
+      campo._tdOuvindo = true;
+      campo.addEventListener('change', () => {
+        if (document._currentPatId) return; // editando um exame salvo
+        const k = chaveNome(campo.value); if (!k) return;
+        const n = lerBanco().filter(e => chaveNome(e.paciente) === k).length;
+        if (n) aviso(`📂 ${campo.value.trim()} já tem ${n} exame(s) no Banco. Para um controle, abra o último e use "Novo a partir deste".`);
+      });
+    }
+  }
+
+  function iniciarBanco() {
+    atualizarIndicador();
+    atualizarSugestoes();
+    sincronizar().then(() => {
+      if (servidor === true && !localStorage.getItem('thyrodimona_drive_trazido')) carregarGoogle().catch(() => {});
+      if (typeof window.renderBanco === 'function' && document.getElementById('modal-banco')?.classList.contains('open')) window.renderBanco();
+    });
+    setInterval(() => { if (servidor === true && (nPend() || ultimoErro)) sincronizar(); }, 60 * 1000);
+    window.addEventListener('online', () => sincronizar());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizar().then(() => { if (typeof window.renderBanco === 'function' && document.getElementById('modal-banco')?.classList.contains('open')) window.renderBanco(); }); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciarBanco); else iniciarBanco();
+
   /* ---------- API pública ---------- */
   window.TD = {
     config, iniciarPagina, assinaturaHTML, imprimir, abrirConfig, hoje, virarNovoExame,
     driveFalhou, nenhumExclusivo, rotulosChips, alternarLinhaConclusao,
-    exportarExame, importarExame, importarBanco, exportarBanco, mesclarBanco, aviso
+    exportarExame, importarExame, importarBanco, exportarBanco, mesclarBanco, aviso,
+    salvarExame, excluirExame, sincronizar, abrirLixeira, trazerDoDrive, chaveNome
   };
 })();

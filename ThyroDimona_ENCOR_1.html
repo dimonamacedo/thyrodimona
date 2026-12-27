@@ -197,8 +197,8 @@ select option{background:var(--panel2)}
   <div class="sep"></div>
   <button class="tbtn" onclick="TD.abrirConfig()" title="Dados do médico, assinatura e carimbo">⚙ Configurações</button>
   <div class="sep"></div>
-  <button class="tbtn" id="btn-drive-connect" onclick="conectarDrive()" title="Conectar ao Google Drive">☁️ Conectar Drive</button>
-  <button class="tbtn" id="btn-drive-load" onclick="carregarDoDrive()" title="Carregar banco do Google Drive" style="display:none">☁️ Drive ↓</button>
+  <button class="tbtn" id="btn-drive-connect" title="Banco de exames">☁ Conectando…</button>
+  
 </div>
 
 <!-- MAIN -->
@@ -399,6 +399,8 @@ select option{background:var(--panel2)}
       <input type="text" id="banco-busca" placeholder="Buscar paciente..." style="flex:1" oninput="renderBanco()">
       <button class="tbtn" onclick="TD.exportarBanco()" title="Backup de todos os exames">📤 Exportar todos</button>
       <button class="tbtn" onclick="TD.importarBanco()" title="Restaurar um backup sem duplicar exames">📥 Importar banco</button>
+      <button class="tbtn" onclick="TD.abrirLixeira()" title="Exames excluídos: restaurar">🗑 Lixeira</button>
+      <button class="tbtn" onclick="TD.trazerDoDrive()" title="Trazer para o servidor os exames que estavam no Google Drive (sistema antigo)">☁ Trazer do Google Drive</button>
     </div>
     <div id="banco-body"></div>
   </div>
@@ -1620,16 +1622,7 @@ function salvarPaciente() {
   snap.id = snap.id || Date.now();
   document._currentPatId = snap.id;
   snap.savedAt = new Date().toISOString();
-  const db = JSON.parse(localStorage.getItem(LS_KEY)||'[]');
-  const idx = db.findIndex(p=>String(p.id)===String(snap.id));
-  if(idx>=0) db[idx]=snap; else db.push(snap);
-  localStorage.setItem(LS_KEY, JSON.stringify(db));
-  // Sincronizar com Drive automaticamente se autenticado
-  if (gdriveToken) {
-    salvarNoDriveQuieto();
-  } else {
-    alert('✅ Paciente salvo localmente: '+snap.paciente);
-  }
+  TD.salvarExame(snap);
 }
 function inserirIndicacao() {
   const sel = document.getElementById('indicacao-select');
@@ -1664,20 +1657,21 @@ function limparForm() {
 function abrirBanco() {
   document.getElementById('modal-banco').classList.add('open');
   renderBanco();
+  TD.sincronizar().then(() => { if (document.getElementById('modal-banco').classList.contains('open')) renderBanco(); });
 }
 function fecharBanco() {
   document.getElementById('modal-banco').classList.remove('open');
 }
 
 function renderBanco() {
-  const busca = (document.getElementById('banco-busca').value || '').toLowerCase().trim();
+  const busca = TD.chaveNome(document.getElementById('banco-busca').value || '');
   const db = JSON.parse(localStorage.getItem(LS_KEY_UNIFICADO) || '[]');
   const body = document.getElementById('banco-body');
 
   // Filtrar por busca aproximada
   const filtered = busca ? db.filter(p => {
-    const nome = (p.paciente || '').toLowerCase();
-    // Busca aproximada: todas as palavras da busca aparecem no nome
+    const nome = TD.chaveNome(p.paciente);
+    // Busca aproximada: todas as palavras da busca aparecem no nome (sem diferenciar acentos)
     return busca.split(' ').every(w => nome.includes(w));
   }) : db;
 
@@ -1689,7 +1683,7 @@ function renderBanco() {
   // Agrupar por paciente
   const grupos = {};
   filtered.forEach(p => {
-    const nome = p.paciente || 'Sem nome';
+    const nome = TD.chaveNome(p.paciente) || 'sem nome';
     if (!grupos[nome]) grupos[nome] = [];
     grupos[nome].push(p);
   });
@@ -1711,7 +1705,8 @@ function renderBanco() {
   const examLabels = {"tireoide_doppler": "🫀 USG Tireoide com Doppler", "tireoide_sem_doppler": "🔬 USG Tireoide sem Doppler", "cervical": "🔍 USG Cervical"};
   const examUrls = {"tireoide_doppler": "ThyroDimona_ENCOR_1.html", "tireoide_sem_doppler": "ThyroDimona_ENCOR_semDoppler_2.html", "cervical": "ThyroDimona_ENCOR_Cervical_16.html"};
 
-  body.innerHTML = gruposOrdenados.map(([nome, exames]) => {
+  body.innerHTML = gruposOrdenados.map(([chave, exames]) => {
+    const nome = (exames[0].paciente || 'Sem nome').trim();
     const examesHtml = exames.map(p => {
       const dataBr = p.data ? p.data.split('-').reverse().join('/') : '—';
       const tipo = p.tipoExame || 'tireoide_doppler';
@@ -1759,21 +1754,9 @@ function abrirExame(id, url, comoNovo) {
 }
 
 function deletarExame(id) {
-  if (!confirm('Remover este exame do banco?')) return;
-  let db = JSON.parse(localStorage.getItem(LS_KEY_UNIFICADO) || '[]');
-  db = db.filter(p => String(p.id) !== String(id));
-  localStorage.setItem(LS_KEY_UNIFICADO, JSON.stringify(db));
+  if (!confirm('Mover este exame para a Lixeira? Dá para recuperar depois pelo Banco → Lixeira.')) return;
+  TD.excluirExame(id).then(() => renderBanco());
   renderBanco();
-  // Sincronizar exclusão com o Drive
-  if (gdriveToken) {
-    salvarNoDriveQuieto().then(() => {
-      showToast('🗑️ Exame excluído e banco sincronizado com o Drive.');
-    }).catch(e => {
-      showToast('⚠️ Exame excluído localmente. Erro no Drive: ' + e.message);
-    });
-  } else {
-    showToast('🗑️ Exame excluído (Drive não conectado).');
-  }
 }
 
 function exportarJSON() { TD.exportarExame('USG_Tireoide_ENCOR'); }
@@ -1794,162 +1777,8 @@ function exportarTodosJSON() {
 init();
 </script>
 
-<!-- Google Drive Integration -->
+<!-- Avisos rápidos (o banco agora fica no servidor: ver comum.js) -->
 <script>
-/* =====================================================
-   GOOGLE DRIVE SYNC
-===================================================== */
-const GDRIVE_CLIENT_ID = '860227220685-ivq0viggbmotcots81f7ke1f3tvi73co.apps.googleusercontent.com';
-const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const GDRIVE_FILE_NAME = 'thyrodimona_banco.json';
-
-let gdriveToken = null;
-
-function conectarDrive() {
-  // Carregar script do Google dinamicamente se ainda não carregado
-  if (typeof google === 'undefined' || !google.accounts) {
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.onload = () => _conectarDriveInterno();
-    script.onerror = () => alert('Erro ao carregar autenticação Google. Verifique sua conexão.');
-    document.head.appendChild(script);
-  } else {
-    _conectarDriveInterno();
-  }
-}
-
-function _conectarDriveInterno() {
-  gdriveAuth(async () => {
-    // Atualizar botão
-    const btn = document.getElementById('btn-drive-connect');
-    btn.textContent = '☁️ Drive ✓';
-    btn.style.borderColor = 'var(--accent)';
-    btn.style.color = 'var(--accent)';
-    btn.onclick = salvarNoDrive;
-    btn.title = 'Salvar banco no Google Drive';
-    document.getElementById('btn-drive-load').style.display = '';
-
-    // Carregar banco do Drive automaticamente
-    showToast('☁️ Conectado! Carregando banco do Drive...');
-    try {
-      const fileId = await gdriveFindFile();
-      if (!fileId) {
-        showToast('☁️ Drive conectado. Nenhum banco encontrado — será criado ao salvar.');
-        return;
-      }
-      const resp = await fetch(
-        'https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media',
-        {headers: {Authorization: 'Bearer ' + gdriveToken}}
-      );
-      const db = await resp.json();
-      // Mesclar com banco local (sem duplicar por id)
-      const local = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
-      const localIds = new Set(local.map(p => p.id));
-      const novos = db.filter(p => !localIds.has(p.id));
-      const merged = [...local, ...novos];
-      localStorage.setItem(LS_KEY, JSON.stringify(merged));
-      showToast('☁️ Banco carregado! ' + merged.length + ' paciente(s) disponível(is).');
-      if (typeof renderBanco === 'function') renderBanco();
-    } catch(e) {
-      showToast('☁️ Drive conectado. Erro ao carregar banco: ' + e.message);
-    }
-  });
-}
-
-function gdriveAuth(callback, silent) {
-  const client = google.accounts.oauth2.initTokenClient({
-    client_id: GDRIVE_CLIENT_ID,
-    scope: GDRIVE_SCOPE,
-    prompt: silent ? 'none' : '',
-    callback: (resp) => {
-      if (resp.error) {
-        if (!silent) alert('Erro de autenticação: ' + resp.error);
-        return;
-      }
-      gdriveToken = resp.access_token;
-      if (callback) callback();
-    }
-  });
-  client.requestAccessToken({prompt: silent ? 'none' : ''});
-}
-
-function autoConectarDrive() {
-  // Tenta conexão silenciosa ao carregar — sem popup, sem interação
-  if (typeof google === 'undefined' || !google.accounts) {
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.onload = () => {
-      gdriveAuth(() => {
-        const btn = document.getElementById('btn-drive-connect');
-        if (btn) {
-          btn.textContent = '☁️ Drive ✓';
-          btn.style.borderColor = 'var(--accent)';
-          btn.style.color = 'var(--accent)';
-          btn.onclick = salvarNoDrive;
-          btn.title = 'Salvar banco no Google Drive';
-        }
-        const btnLoad = document.getElementById('btn-drive-load');
-        if (btnLoad) btnLoad.style.display = '';
-        // Carregar banco silenciosamente
-        gdriveFindFile().then(fileId => {
-          if (!fileId) return;
-          return fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media',
-            {headers: {Authorization: 'Bearer ' + gdriveToken}})
-            .then(r => r.json())
-            .then(db => {
-              const local = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
-              const localIds = new Set(local.map(p => p.id));
-              const novos = db.filter(p => !localIds.has(p.id));
-              if (novos.length > 0) {
-                localStorage.setItem(LS_KEY, JSON.stringify([...local, ...novos]));
-                showToast('☁️ Drive: ' + novos.length + ' paciente(s) importado(s).');
-                if (typeof renderBanco === 'function') renderBanco();
-              } else {
-                showToast('☁️ Drive conectado automaticamente.');
-              }
-            });
-        }).catch(() => {}); // falha silenciosa
-      }, true); // silent=true
-    };
-    script.onerror = () => {}; // falha silenciosa
-    document.head.appendChild(script);
-  }
-}
-
-async function gdriveFindFile() {
-  const resp = await fetch(
-    'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name="' + GDRIVE_FILE_NAME + '"',
-    { headers: { Authorization: 'Bearer ' + gdriveToken } }
-  );
-  const data = await resp.json();
-  return data.files && data.files.length > 0 ? data.files[0].id : null;
-}
-
-async function salvarNoDriveQuieto() {
-  // Salva silenciosamente sem pedir auth novamente (já autenticado)
-  try {
-    const db = localStorage.getItem(LS_KEY_UNIFICADO) || '[]';
-    const fileId = await gdriveFindFile();
-    const blob = new Blob([db], {type: 'application/json'});
-    const form = new FormData();
-    const meta = fileId ? {name: GDRIVE_FILE_NAME} : {name: GDRIVE_FILE_NAME, parents: ['appDataFolder']};
-    form.append('metadata', new Blob([JSON.stringify(meta)], {type: 'application/json'}));
-    form.append('file', blob);
-    const url = fileId
-      ? 'https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=multipart'
-      : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
-    const method = fileId ? 'PATCH' : 'POST';
-    const resp = await fetch(url, {method, headers: {Authorization: 'Bearer ' + gdriveToken}, body: form});
-    if (resp.ok) {
-      showToast('✅ Salvo localmente e no Google Drive!');
-    } else {
-      TD.driveFalhou(resp.status);
-    }
-  } catch(e) {
-    showToast('⚠️ Salvo localmente. Erro no Drive: ' + e.message);
-  }
-}
-
 function showToast(msg) {
   let toast = document.getElementById('gdrive-toast');
   if (!toast) {
@@ -1961,73 +1790,9 @@ function showToast(msg) {
   toast.textContent = msg;
   toast.style.opacity = '1';
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 3000);
+  toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, Math.max(3500, msg.length * 55));
 }
 
-async function salvarNoDrive() {
-  gdriveAuth(async () => {
-    try {
-      const db = localStorage.getItem(LS_KEY_UNIFICADO) || '[]';
-      const fileId = await gdriveFindFile();
-      const metadata = { name: GDRIVE_FILE_NAME, parents: ['appDataFolder'] };
-      const blob = new Blob([db], { type: 'application/json' });
-      const form = new FormData();
-      form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-      form.append('file', blob);
-
-      let url, method;
-      if (fileId) {
-        url = 'https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=multipart';
-        method = 'PATCH';
-        form.delete('metadata');
-        form.append('metadata', new Blob([JSON.stringify({name: GDRIVE_FILE_NAME})], { type: 'application/json' }));
-      } else {
-        url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
-        method = 'POST';
-      }
-
-      const resp = await fetch(url, {
-        method,
-        headers: { Authorization: 'Bearer ' + gdriveToken },
-        body: form
-      });
-
-      if (resp.ok) {
-        alert('✅ Banco salvo no Google Drive com sucesso!');
-      } else {
-        const err = await resp.json();
-        alert('Erro ao salvar: ' + JSON.stringify(err));
-      }
-    } catch(e) {
-      alert('Erro: ' + e.message);
-    }
-  });
-}
-
-async function carregarDoDrive() {
-  gdriveAuth(async () => {
-    try {
-      const fileId = await gdriveFindFile();
-      if (!fileId) {
-        alert('Nenhum banco encontrado no Google Drive.');
-        return;
-      }
-      const resp = await fetch(
-        'https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media',
-        { headers: { Authorization: 'Bearer ' + gdriveToken } }
-      );
-      const db = await resp.json();
-      localStorage.setItem(LS_KEY, JSON.stringify(db));
-      alert('✅ Banco carregado do Google Drive! ' + db.length + ' paciente(s) importado(s).');
-      if (typeof renderBanco === 'function') renderBanco();
-    } catch(e) {
-      alert('Erro ao carregar: ' + e.message);
-    }
-  });
-}
-
-// Auto-conectar ao Drive ao carregar a página
-window.addEventListener('load', autoConectarDrive);
 </script>
 </body>
 </html>
