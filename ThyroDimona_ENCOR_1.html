@@ -577,7 +577,9 @@ const AUTO_CONCL_LINES = [
   'Linfonodo suspeito — ver descrição.',
   'Linfonodos suspeitos — ver descrição.',
   'Tireoide aumentada de volume.',
-  'Tireoide aumentada de volume, com nódulo(s) associado(s).',
+  'Tireoide aumentada de volume, com nódulo associado.',
+  'Tireoide aumentada de volume, com nódulos associados.',
+  'Tireoide aumentada de volume, com nódulo(s) associado(s).', // forma antiga: sai sozinha
   'Tireoide reduzida de volume (hipoplasia).',
   ...(COM_DOPPLER ? ['Aumento da velocidade de pico sistólico nas artérias tireoidianas inferiores, achado sugestivo de doença de Graves.'] : [])
 ];
@@ -608,6 +610,20 @@ function semNormalContraditorio() {
   }
 }
 
+/* Chave para achar frases iguais com pequenas diferenças (acentos, maiúsculas, pontuação, "(s)") */
+function chaveLinha(l) {
+  return l.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\(s\)/g, 's').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+/* Assunto da frase de conclusão: duas frases do mesmo assunto não entram juntas */
+function grupoLinha(l) {
+  const k = chaveLinha(l);
+  if (/^(tireoide aumentada de volume|bocio)/.test(k)) return 'aumentada';
+  if (/^tireoide reduzida de volume/.test(k)) return 'reduzida';
+  if (/^nodulos? tireoidianos?$/.test(k)) return 'nodulo';
+  return null;
+}
+
 function updateAutoConclusion() {
   const conclEl = document.getElementById('concl-text');
   if (!conclEl) return;
@@ -620,9 +636,10 @@ function updateAutoConclusion() {
   const temAumentada = gradeNow === 'aumentada';
   const temReduzida = gradeNow === 'reduzida';
   const temNodulo = nodulosState.length > 0;
-  const aumentadaLine = temNodulo
-    ? 'Tireoide aumentada de volume, com nódulo(s) associado(s).'
-    : 'Tireoide aumentada de volume.';
+  const chipNodulo = !!(conclChipsState.cc_nodulo_s || conclChipsState.cc_nodulo_p);
+  const aumentadaLine = (!temNodulo || chipNodulo) ? 'Tireoide aumentada de volume.'
+    : nodulosState.length === 1 ? 'Tireoide aumentada de volume, com nódulo associado.'
+    : 'Tireoide aumentada de volume, com nódulos associados.';
   const nLinfoSusp = (typeof linfoState !== 'undefined') ? linfoState.filter(l => l.aspecto === 'suspeito').length : 0;
   const psvD = parseFloat(document.getElementById('psv_ati_d')?.value)||0;
   const psvE = parseFloat(document.getElementById('psv_ati_e')?.value)||0;
@@ -633,16 +650,29 @@ function updateAutoConclusion() {
     || parenquimaAlterado() || conclAtual.some(l => alt.has(l));
   const shouldHave = [];
   if (!temAlteracao) shouldHave.push('Tireoide de aspecto ultrassonográfico normal.');
-  if (nodulosState.length === 1) shouldHave.push('Nódulo tireoidiano.');
-  if (nodulosState.length > 1)  shouldHave.push('Nódulos tireoidianos.');
+  // com volume aumentado, a linha "aumentada … com nódulo(s)" já diz que há nódulo
+  if (nodulosState.length === 1 && !temAumentada) shouldHave.push('Nódulo tireoidiano.');
+  if (nodulosState.length > 1 && !temAumentada)  shouldHave.push('Nódulos tireoidianos.');
   if (nLinfoSusp === 1) shouldHave.push('Linfonodo suspeito — ver descrição.');
   if (nLinfoSusp > 1)  shouldHave.push('Linfonodos suspeitos — ver descrição.');
   if (temAumentada) shouldHave.push(aumentadaLine);
   if (temReduzida) shouldHave.push('Tireoide reduzida de volume (hipoplasia).');
   if (psvElevado) shouldHave.push('Aumento da velocidade de pico sistólico nas artérias tireoidianas inferiores, achado sugestivo de doença de Graves.');
   const lines = conclEl.value.split('\n').map(l => l.trim()).filter(Boolean);
-  const kept = lines.filter(l => !(AUTO_CONCL_LINES.includes(l) && !shouldHave.includes(l)));
-  shouldHave.forEach(line => { if (!kept.includes(line)) kept.unshift(line); });
+  const vistos = new Set();
+  const kept = lines.filter(l => !(AUTO_CONCL_LINES.includes(l) && !shouldHave.includes(l)))
+    .filter(l => { const k = chaveLinha(l); if (vistos.has(k)) return false; vistos.add(k); return true; });
+  // não repetir o que uma linha escrita à mão (ou de chip) já diz
+  const manuais = kept.filter(l => !AUTO_CONCL_LINES.includes(l)).map(grupoLinha).filter(Boolean);
+  shouldHave.slice().reverse().forEach(line => {
+    if (kept.includes(line)) return;
+    const g = grupoLinha(line);
+    if (g && manuais.includes(g)) return;
+    kept.unshift(line);
+  });
+  // o nódulo tem de aparecer em alguma linha (ex.: "Bócio" escrito à mão no lugar da linha automática)
+  if (temNodulo && !kept.some(l => /nodul/.test(chaveLinha(l))))
+    kept.unshift(nodulosState.length === 1 ? 'Nódulo tireoidiano.' : 'Nódulos tireoidianos.');
   if (kept.join('\n') !== conclEl.value) conclEl.value = kept.join('\n');
 }
 
@@ -1099,6 +1129,7 @@ function toggleConclChip(el) {
   el.classList.toggle('on', conclChipsState[id]);
   const chip = CONCL_CHIPS.find(c=>c.id===id);
   TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal' || id==='cc_corr_lab' || id==='cc_corr_clinica'); // correlação não contradiz "normal"
+  updateAutoConclusion();
   render();
 }
 
