@@ -223,5 +223,5 @@ html[data-tema="claro"] .td-toast,html[data-tema="claro"] .td-rascunho{box-shado
 
 /* Sexo obrigatório: campo vazio fica destacado, e o laudo mostra o aviso em vermelho */
 select#sexo:invalid{border-color:#e05252;box-shadow:0 0 0 1px #e05252;color:#e05252}
-select#sexo option{color:initial}
+select#sexo option{color:var(--ink)}
 .td-falta{color:#c00;font-weight:700}
