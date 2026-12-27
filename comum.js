@@ -932,7 +932,7 @@
   }
   function medidasTxt(mm) { return mm.every(v => v) ? mm.map(v => (v / 10).toFixed(1)).join(' × ') + ' cm' : 'sem medidas'; }
 
-  const comp = { api: null, exameId: '', mapa: {}, noLaudo: true, ultimoHTML: '' };
+  const comp = { api: null, exameId: '', mapa: {}, noLaudo: true, notaConcl: true, ultimoHTML: '' };
   function examesDoPaciente(nome, idAtual) {
     const k = chaveNome(nome);
     if (!k) return [];
@@ -1006,6 +1006,9 @@
     }).join('');
     if (r.soAnteriores.length) h += `<div class="td-comp-dica">Sem par no exame atual: ${r.soAnteriores.map(x => `N${x.i + 1} anterior (${esc(locNod(x.n))}, ${medidasTxt(x.mm)})`).join('; ')}. Sai no laudo como "não identificado no presente exame".</div>`;
     h += `<label class="td-comp-chk"><input type="checkbox" data-comp="laudo" ${comp.noLaudo ? 'checked' : ''}> Incluir a comparação no laudo</label>`;
+    h += `<label class="td-comp-chk"><input type="checkbox" data-comp="concl" ${comp.notaConcl ? 'checked' : ''}> Nota na conclusão</label>`;
+    const nota = notaComparacao(r);
+    if (comp.notaConcl && nota) h += `<div class="td-comp-dica">Na conclusão: “${esc(nota)}”</div>`;
     return h;
   }
   function atualizarComparacao() {
@@ -1021,6 +1024,7 @@
       const t = e.target;
       if (t.dataset.comp === 'exame') { comp.exameId = t.value; comp.mapa = {}; }
       else if (t.dataset.comp === 'laudo') comp.noLaudo = t.checked;
+      else if (t.dataset.comp === 'concl') comp.notaConcl = t.checked;
       else if (t.dataset.compNod !== undefined) comp.mapa[t.dataset.compNod] = t.value;
       else return;
       api.aoMudar();
@@ -1031,10 +1035,12 @@
     const r = calcularComparacao();
     const mapa = {};
     if (r && r.ant) r.pares.forEach(p => { mapa[p.n.id] = p.a ? String(p.a.i) : 'novo'; });
-    return { exameId: r && r.ant ? String(r.ant.id) : (comp.exameId === 'nenhum' ? 'nenhum' : ''), mapa, noLaudo: comp.noLaudo };
+    return { exameId: r && r.ant ? String(r.ant.id) : (comp.exameId === 'nenhum' ? 'nenhum' : ''), mapa, noLaudo: comp.noLaudo, notaConcl: comp.notaConcl };
   }
   function restaurarComparacao(e) {
     comp.exameId = (e && e.exameId) || ''; comp.mapa = (e && e.mapa) || {}; comp.noLaudo = e ? e.noLaudo !== false : true;
+    // exame salvo antes da nota existir: não acrescenta nada à conclusão já impressa
+    comp.notaConcl = e ? e.notaConcl === true : true;
     comp.ultimoHTML = '';
   }
   /** Bloco do laudo impresso (vazio se não houver comparação ou se estiver desmarcada). */
@@ -1055,7 +1061,49 @@
     return `<div class="sec-titulo">Comparação com exame anterior (${dataBR(r.ant.data)})</div>
       <div class="td-comp-laudo">${linhas.map(l => `<p>${esc(l)}</p>`).join('')}</div>`;
   }
-  const comparacao = { configurar: configurarComparacao, atualizar: atualizarComparacao, estado: estadoComparacao, restaurar: restaurarComparacao, laudoHTML: laudoComparacaoHTML };
+  /* Nota de uma linha para a conclusão, resumindo a comparação. */
+  const NOTA_PREFIXO = 'Comparação com o exame de ';
+  function listaN(arr) { return arr.length < 2 ? arr.join('') : arr.slice(0, -1).join(', ') + ' e ' + arr[arr.length - 1]; }
+  function notaComparacao(r) {
+    if (!r || !r.ant) return '';
+    const cresc = [], red = [], est = [], novos = [];
+    r.pares.forEach(p => {
+      const nome = 'N' + (p.i + 1);
+      if (!p.a) novos.push(nome);
+      else if (p.cresc && p.cresc.status === 'crescimento') cresc.push(nome);
+      else if (p.cresc && p.cresc.status === 'reducao') red.push(nome);
+      else if (p.cresc) est.push(nome);
+    });
+    const sumidos = r.soAnteriores.map(x => x.n.lobo === 'Istmo' ? 'no istmo'
+      : `no ${x.n.polo ? x.n.polo.toLowerCase() + ' do ' : ''}lobo ${x.n.lobo === 'D' ? 'direito' : 'esquerdo'}`);
+    const partes = [];
+    if (cresc.length) partes.push(`crescimento significativo de ${listaN(cresc)} (critério ACR)`);
+    if (red.length) partes.push(`redução volumétrica de ${listaN(red)}`);
+    if (est.length) {
+      if (!cresc.length && !red.length && !novos.length && !sumidos.length) partes.push(est.length > 1 ? 'nódulos sem crescimento significativo (critério ACR)' : 'nódulo sem crescimento significativo (critério ACR)');
+      else partes.push(`${listaN(est)} sem crescimento significativo`);
+    }
+    if (novos.length) partes.push(novos.length > 1 ? `nódulos novos: ${listaN(novos)}` : `nódulo novo: ${novos[0]}`);
+    if (sumidos.length) partes.push(sumidos.length > 1 ? `nódulos anteriormente descritos ${listaN(sumidos)} não identificados` : `nódulo anteriormente descrito ${sumidos[0]} não identificado`);
+    if (!partes.length) {
+      if (!r.pares.length && !(r.ant.nodulosState || []).length) partes.push('sem formações nodulares em ambos os exames');
+      else return ''; // nódulos sem medidas: nada a afirmar
+    }
+    return `${NOTA_PREFIXO}${dataBR(r.ant.data)}: ${partes.join('; ')}.`;
+  }
+  /** Mantém a nota de comparação como última linha da conclusão (some se desmarcada ou sem comparação). */
+  function aplicarNotaConclusao(el) {
+    if (!el || !comp.api) return;
+    const nota = comp.notaConcl ? notaComparacao(calcularComparacao()) : '';
+    const atuais = el.value.split('\n').filter(l => l.trim().startsWith(NOTA_PREFIXO));
+    if (nota ? (atuais.length === 1 && atuais[0].trim() === nota) : !atuais.length) return; // já está certa: não mexe no que está sendo digitado
+    const linhas = el.value.split('\n').filter(l => !l.trim().startsWith(NOTA_PREFIXO));
+    while (linhas.length && !linhas[linhas.length - 1].trim()) linhas.pop();
+    if (nota) linhas.push(nota);
+    const novo = linhas.join('\n');
+    if (novo !== el.value) el.value = novo;
+  }
+  const comparacao = { configurar: configurarComparacao, atualizar: atualizarComparacao, estado: estadoComparacao, restaurar: restaurarComparacao, laudoHTML: laudoComparacaoHTML, aplicarNota: aplicarNotaConclusao };
 
   /* ---------- Fase 4: telas, banco, avisos, rascunho, tema e zoom da prévia ---------- */
   const TELAS = {

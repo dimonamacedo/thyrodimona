@@ -1090,6 +1090,7 @@ function getVolVal(id) { const el=document.getElementById(id); return el?el.text
 
 function render() {
   TD.comparacao.atualizar();
+  TD.comparacao.aplicarNota(document.getElementById('concl-text'));
   const paciente = getVal('paciente','—');
   const idade = getVal('idade','—');
   const sexo = getVal('sexo','F')==='F'?'Feminino':'Masculino';
