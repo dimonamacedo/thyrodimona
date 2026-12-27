@@ -40,6 +40,9 @@ bd.exec(`
     id TEXT NOT NULL, acao TEXT NOT NULL, dados TEXT, salvo_em TEXT, gravado_em TEXT NOT NULL, ip TEXT
   );
   CREATE INDEX IF NOT EXISTS versoes_id ON versoes(id);
+  CREATE TABLE IF NOT EXISTS preferencias (   -- frases e textos editados pela tela (Fase 6)
+    chave TEXT PRIMARY KEY, valor TEXT NOT NULL, salvo_em TEXT NOT NULL, gravado_em TEXT NOT NULL
+  );
 `);
 const q = {
   um: bd.prepare('SELECT * FROM exames WHERE id = ?'),
@@ -50,6 +53,8 @@ const q = {
   atualizar: bd.prepare('UPDATE exames SET dados=?, paciente=?, tipo=?, data=?, salvo_em=?, gravado_em=?, excluido_em=NULL WHERE id=?'),
   excluir: bd.prepare('UPDATE exames SET excluido_em=?, gravado_em=? WHERE id=?'),
   versao: bd.prepare('INSERT INTO versoes (id, acao, dados, salvo_em, gravado_em, ip) VALUES (?,?,?,?,?,?)'),
+  pref: bd.prepare('SELECT valor, salvo_em FROM preferencias WHERE chave = ?'),
+  gravarPref: bd.prepare('INSERT INTO preferencias (chave, valor, salvo_em, gravado_em) VALUES (?,?,?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, salvo_em=excluded.salvo_em, gravado_em=excluded.gravado_em'),
 };
 const agora = () => new Date().toISOString();
 
@@ -176,6 +181,19 @@ async function api(req, res, url, ip) {
         bd.exec('COMMIT');
       } catch (e) { bd.exec('ROLLBACK'); throw e; }
       return json(res, 200, { ...estado(), resultado: r });
+    }
+    const pm = url.match(/^\/api\/preferencias\/([a-z0-9_-]{1,40})$/);
+    if (pm && req.method === 'GET') {
+      const r = q.pref.get(pm[1]);
+      return json(res, 200, r ? { valor: JSON.parse(r.valor), salvoEm: r.salvo_em } : { valor: null, salvoEm: null });
+    }
+    if (pm && req.method === 'PUT') {
+      const corpo = await lerCorpo(req, 2 * 1024 * 1024);
+      if (!corpo || typeof corpo.valor !== 'object' || corpo.valor === null) return json(res, 400, { erro: 'valor inválido' });
+      const json1 = JSON.stringify(corpo.valor), quando = String(corpo.salvoEm || agora()), t = agora();
+      q.gravarPref.run(pm[1], json1, quando, t);
+      q.versao.run('preferencia:' + pm[1], 'salvar', json1, quando, t, ip); // histórico: dá para voltar atrás
+      return json(res, 200, { ok: true, salvoEm: quando });
     }
     if (url === '/api/lixeira' && req.method === 'GET') return json(res, 200, { itens: q.lixeira.all() });
     if (m && m[1] && m[2] && req.method === 'POST') {

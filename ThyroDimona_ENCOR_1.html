@@ -439,7 +439,7 @@ const FINDINGS_LIB = soComDoppler([
 ]);
 
 const CONCL_CHIPS = soComDoppler([
-  {id:'cc_normal', l:'Tireoide de aspecto ultrassonográfico normal'},
+  {id:'cc_normal', neutra:true, l:'Tireoide de aspecto ultrassonográfico normal'},
   {id:'cc_reduzida', l:'Tireoide reduzida de volume'},
   {id:'cc_bocio', l:'Bócio (volume aumentado)'},
   {id:'cc_heterog', l:'Heterogeneidade parenquimatosa difusa'},
@@ -449,7 +449,7 @@ const CONCL_CHIPS = soComDoppler([
   {id:'cc_nodulo_p', l:'Nódulos tireoidianos'},
   {id:'cc_linfo_suspeito_s', soDoppler:true, l:'Linfonodo suspeito — ver descrição'},
   {id:'cc_linfo_suspeito_p', soDoppler:true, l:'Linfonodos suspeitos — ver descrição'},
-  {id:'cc_corr_lab', l:'Correlação laboratorial recomendada'}
+  {id:'cc_corr_lab', neutra:true, l:'Correlação laboratorial recomendada'}
 ]);
 
 const COMMENTS = [
@@ -463,6 +463,20 @@ const COMMENTS = [
    text:'Limitação técnica. Exame realizado dentro das possibilidades diagnósticas.'}
 ];
 
+
+/* Frases e textos editáveis pela tela (Configurações › Frases): guardados no servidor */
+TD.registrarFrases({
+  grupo: 'tireoide',
+  alvos: { chips: CONCL_CHIPS, achados: FINDINGS_LIB, padroes: DESC_LIB, comentarios: COMMENTS },
+  fixos: ['cc_normal'],
+  tecnica: [
+    { id: 'doppler', titulo: 'Tireoide com Doppler', t: 'Exame realizado por equipamento digital com transdutor linear de alta frequência (5–12 MHz), através de varreduras longitudinais e transversais em múltiplos segmentos, com técnica de reconstrução de imagem bidimensional, Doppler colorido e Doppler pulsado.' },
+    { id: 'sem', titulo: 'Tireoide sem Doppler', t: 'Exame realizado por equipamento digital com transdutor linear de alta frequência (5–12 MHz), através de varreduras longitudinais e transversais em múltiplos segmentos, com técnica de reconstrução de imagem bidimensional em modo B (escala de cinzas).' }
+  ],
+  estadoDesc: () => descState,
+  estadoComentarios: () => commentsState,
+  reconstruir: () => { buildDescSegs(); buildConclChips(); buildComments(); buildAchadoSelect(); }
+});
 /* =====================================================
    STATE
 ===================================================== */
@@ -588,7 +602,7 @@ const AUTO_CONCL_LINES = [
 function alteracoesConclusao() {
   const comPonto = t => /[.!?]$/.test(t) ? t : t + '.';
   return [
-    ...CONCL_CHIPS.filter(c => c.id !== 'cc_normal' && c.id !== 'cc_corr_lab').map(c => comPonto(c.l)),
+    ...CONCL_CHIPS.filter(c => !c.neutra).map(c => comPonto(c.l)),
     ...AUTO_CONCL_LINES.filter(l => l !== 'Tireoide de aspecto ultrassonográfico normal.'),
     ...FINDINGS_LIB.flatMap(f => (f.concl || '').split('\n').map(l => l.trim()).filter(Boolean))
   ];
@@ -599,7 +613,7 @@ function parenquimaAlterado() {
   const t = descState.ecotex?.text || def;
   const ecotex = t !== def && (FINDINGS_LIB.some(f => f.seg === 'ecotex' && f.desc === t) || /heterog/i.test(t));
   const doppler = Object.entries(chipsState.doppler_par || {}).some(([k, v]) => v && k !== 'dp_normal');
-  const chips = CONCL_CHIPS.some(c => c.id !== 'cc_normal' && c.id !== 'cc_corr_lab' && conclChipsState[c.id]);
+  const chips = CONCL_CHIPS.some(c => !c.neutra && conclChipsState[c.id]);
   return ecotex || doppler || chips;
 }
 function semNormalContraditorio() {
@@ -786,6 +800,7 @@ function setLinfoMM(id, field, valMM) {
   if (!l) return;
   l[field+'_mm'] = valMM;
   l[field] = mm2cm(valMM);
+  TD.atualizarSugestaoLinfonodo(l);
   updateAutoConclusion();
   render();
 }
@@ -848,6 +863,7 @@ function renderLinfonodos() {
         </div>
       </div>
       ${l.aspecto==='suspeito'?`<div style="font-size:10px;color:var(--warn);margin-top:4px">⚠ Linfonodo suspeito — será destacado na conclusão</div>`:''}
+      ${TD.sugestaoLinfonodoHTML(l)}
     </div>`).join('');
 }
 
@@ -1089,6 +1105,7 @@ function toggleDescSeg(key) {
 
 function buildAchadoSelect() {
   const sel = document.getElementById('achado-select');
+  sel.length = 1; // mantém só "— Selecionar —"
   FINDINGS_LIB.forEach(f => {
     const opt = document.createElement('option');
     opt.value = f.id;
@@ -1128,7 +1145,7 @@ function toggleConclChip(el) {
   conclChipsState[id] = !conclChipsState[id];
   el.classList.toggle('on', conclChipsState[id]);
   const chip = CONCL_CHIPS.find(c=>c.id===id);
-  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal' || id==='cc_corr_lab' || id==='cc_corr_clinica'); // correlação não contradiz "normal"
+  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], !!chip.neutra); // correlação, controle etc. não contradizem "normal"
   updateAutoConclusion();
   render();
 }
@@ -1239,7 +1256,7 @@ function render() {
   }
   
   // Comentários
-  const commentsActive = COMMENTS.filter(c=>commentsState[c.id]).map(c=>c.text);
+  const commentsActive = COMMENTS.filter(c=>commentsState[c.id] && (c.id!=='tirads_nota' || nodulosState.length>0)).map(c=>c.text); // nota do TI-RADS só com nódulo
   
   // Linfonodos — compor texto automático a partir de linfoState
   let linfoAutoText = '';
@@ -1408,7 +1425,7 @@ function render() {
     <hr class="laudo-divider">
     
     <div class="sec-titulo">Técnica</div>
-    <p class="tecnica-texto">Exame realizado por equipamento digital com transdutor linear de alta frequência (5–12 MHz), através de varreduras longitudinais e transversais em múltiplos segmentos, com técnica de reconstrução de imagem bidimensional${COM_DOPPLER ? ', Doppler colorido e Doppler pulsado' : ' em modo B (escala de cinzas)'}.</p>
+    <p class="tecnica-texto">${TD.tecnica(COM_DOPPLER ? 'doppler' : 'sem')}</p>
     
     ${(vld!=='— ml'||vle!=='— ml'||vtot!=='— ml') ? `
     <div class="sec-titulo">Medidas</div>

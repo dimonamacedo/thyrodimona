@@ -432,7 +432,7 @@ const FINDINGS_LIB = [
 ];
 
 const CONCL_CHIPS = [
-  {id:'cc_normal',       l:'Exame de aspecto ultrassonográfico normal'},
+  {id:'cc_normal',       neutra:true, l:'Exame de aspecto ultrassonográfico normal'},
   {id:'cc_parotida_alt', l:'Alteração em parótida — ver descrição'},
   {id:'cc_subm_alt',     l:'Alteração em glândula submandibular — ver descrição'},
   {id:'cc_tireoide_alt', l:'Alteração tireoidiana — ver descrição'},
@@ -440,7 +440,7 @@ const CONCL_CHIPS = [
   {id:'cc_linfo_susp_s', l:'Linfonodo cervical suspeito — ver descrição'},
   {id:'cc_linfo_susp_p', l:'Linfonodos cervicais suspeitos — ver descrição'},
   {id:'cc_lesao_focal',  l:'Lesão focal cervical — ver descrição'},
-  {id:'cc_corr_clinica', l:'Correlação clínica recomendada'}
+  {id:'cc_corr_clinica', neutra:true, l:'Correlação clínica recomendada'}
 ];
 
 const AUTO_CONCL_LINES = [
@@ -477,6 +477,17 @@ const COMMENTS = [
    text:'Limitação técnica. Exame realizado dentro das possibilidades diagnósticas.'}
 ];
 
+
+/* Frases e textos editáveis pela tela (Configurações › Frases): guardados no servidor */
+TD.registrarFrases({
+  grupo: 'cervical',
+  alvos: { chips: CONCL_CHIPS, achados: FINDINGS_LIB, padroes: DESC_LIB, comentarios: COMMENTS },
+  fixos: ['cc_normal'],
+  tecnica: [{ id: 'cervical', titulo: 'USG Cervical', t: 'Exame realizado por equipamento digital com transdutor linear de alta frequência (5–12 MHz), através de varreduras longitudinais e transversais em múltiplos segmentos cervicais bilaterais, com avaliação em modo B (escala de cinzas), Doppler colorido e Doppler pulsado seletivo.' }],
+  estadoDesc: () => descState,
+  estadoComentarios: () => commentsState,
+  reconstruir: () => { buildDescSegs(); buildConclChips(); buildComments(); buildAchadoSelect(); }
+});
 /* =====================================================
    STATE
 ===================================================== */
@@ -821,6 +832,7 @@ function setLinfoMM(id, field, valMM) {
   if (!l) return;
   l[field+'_mm'] = valMM;
   l[field] = mm2cm(valMM);
+  TD.atualizarSugestaoLinfonodo(l);
   updateAutoConclusion();
   render();
 }
@@ -879,6 +891,7 @@ function renderLinfonodos() {
         </div>
       </div>
       ${l.aspecto==='suspeito'?'<div style="font-size:10px;color:var(--warn);margin-top:4px">⚠ Suspeito — será destacado na conclusão</div>':''}
+      ${TD.sugestaoLinfonodoHTML(l)}
     </div>`).join('');
 }
 
@@ -979,6 +992,7 @@ function toggleDescSeg(key) {
 
 function buildAchadoSelect() {
   const sel = document.getElementById('achado-select');
+  sel.length = 1; // mantém só "— Selecionar —"
   FINDINGS_LIB.forEach(f => {
     const opt = document.createElement('option');
     opt.value = f.id; opt.textContent = f.label; sel.appendChild(opt);
@@ -1028,7 +1042,7 @@ function toggleConclChip(el) {
   conclChipsState[id] = !conclChipsState[id];
   el.classList.toggle('on', conclChipsState[id]);
   const chip = CONCL_CHIPS.find(c=>c.id===id);
-  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], id==='cc_normal' || id==='cc_corr_lab' || id==='cc_corr_clinica'); // correlação não contradiz "normal"
+  TD.alternarLinhaConclusao(chip.l, conclChipsState[id], !!chip.neutra); // correlação, controle etc. não contradizem "normal"
   render();
 }
 
@@ -1145,7 +1159,7 @@ function getVal(id,def='') { const el=document.getElementById(id); return el?el.
 function render() {
   { // "aspecto normal" não convive com uma linha de alteração na conclusão
     const comPonto = t => /[.!?]$/.test(t) ? t : t + '.';
-    const alt = [...CONCL_CHIPS.filter(c => c.id !== 'cc_normal' && c.id !== 'cc_corr_clinica').map(c => comPonto(c.l)),
+    const alt = [...CONCL_CHIPS.filter(c => !c.neutra).map(c => comPonto(c.l)),
       ...AUTO_CONCL_LINES.filter(l => l !== 'Exame de aspecto ultrassonográfico normal.')];
     if (TD.tirarNormalContraditorio(document.getElementById('concl-text'), alt, false) && conclChipsState.cc_normal) {
       conclChipsState.cc_normal = false;
@@ -1443,7 +1457,7 @@ function render() {
     </div>
     <hr class="laudo-divider">
     <div class="sec-titulo">Técnica</div>
-    <p class="tecnica-texto">Exame realizado por equipamento digital com transdutor linear de alta frequência (5–12 MHz), através de varreduras longitudinais e transversais em múltiplos segmentos cervicais bilaterais, com avaliação em modo B (escala de cinzas), Doppler colorido e Doppler pulsado seletivo.</p>
+    <p class="tecnica-texto">${TD.tecnica('cervical')}</p>
     <hr class="laudo-divider">
     <div class="sec-titulo">Descrição</div>
     ${descBlocks}

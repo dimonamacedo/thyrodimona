@@ -29,6 +29,8 @@
     rubricaLargura: 24,  // mm: largura da rubrica sobre o carimbo (estilo fluxus)
     rubricaSobre: 10,    // mm que a rubrica desce sobre o carimbo
     condutaPadrao: true, // incluir a coluna de conduta (ACR) na tabela TI-RADS do laudo novo
+    linfoCurto: 10,      // mm: eixo curto que sugere linfonodo suspeito
+    linfoCurtoII: 11,    // mm: idem no nível II (jugulodigástrico)
     icp: false           // linha "Assinado digitalmente (ICP-Brasil)": só se o PDF for assinado com certificado
   };
 
@@ -455,6 +457,12 @@
             </div>
           </div>
         </div>
+        <div class="sec">Laudo</div>
+        <div class="td-grid">
+          <div><div class="lbl">Linfonodo: sugerir suspeito com eixo curto a partir de (mm)</div><input type="number" step="0.5" min="1" data-campo="linfoCurto"></div>
+          <div><div class="lbl">… no nível II (jugulodigástrico) (mm)</div><input type="number" step="0.5" min="1" data-campo="linfoCurtoII"></div>
+          <div class="full"><button class="tbtn" data-acao="frases">📝 Editar frases e textos do laudo (indicações, chips, achados, técnica…)</button></div>
+        </div>
         <div class="td-legal"><b>Importante:</b> estas configurações ficam só neste navegador e não vão para o GitHub. Um PDF enviado por e-mail ou WhatsApp só tem validade legal com assinatura digital ICP-Brasil (certificado digital), aplicada depois de gerar o PDF, como no FLUXUS.</div>
         <div class="td-acoes">
           <button class="tbtn esq" data-acao="fechar">Cancelar</button>
@@ -468,6 +476,7 @@
       const acao = e.target.closest('[data-acao]')?.dataset.acao;
       if (acao === 'fechar') fecharConfig();
       if (acao === 'salvar') salvarModal();
+      if (acao === 'frases') { fecharConfig(); abrirFrases(); }
       if (acao === 'enviar') q('arquivo').click();
       if (acao === 'remover') { rascunho.img = ''; original = null; atualizarPrevia(); }
     });
@@ -536,7 +545,7 @@
 
   function atualizarPrevia() {
     const r = rascunho;
-    ['nome', 'qual', 'crm', 'executante', 'carimboNome', 'carimboCrm', 'nomeCompleto', 'linhaInferior'].forEach(k => { if (document.activeElement !== q(k)) q(k).value = r[k] || ''; });
+    ['nome', 'qual', 'crm', 'executante', 'carimboNome', 'carimboCrm', 'nomeCompleto', 'linhaInferior', 'linfoCurto', 'linfoCurtoII'].forEach(k => { if (document.activeElement !== q(k)) q(k).value = r[k] || ''; });
     q('estilo').value = r.estilo; q('icp').checked = !!r.icp; q('condutaPadrao').checked = r.condutaPadrao !== false;
     const fx = r.estilo === 'fluxus';
     modal.querySelectorAll('[data-grupo="fluxus"]').forEach(el => { el.style.display = fx ? '' : 'none'; });
@@ -1480,6 +1489,352 @@
     });
   }
 
+  /* ---------- Fase 6: agilidade no dia a dia ----------
+     - Copiar o texto do laudo (para prontuário, FLUXUS, WhatsApp)
+     - Imprimir sem o timbrado (papel já timbrado)
+     - Sugestão de linfonodo suspeito (só sugere; quem marca é o médico)
+     - Frases e textos editáveis pela tela, guardados no servidor (valem em qualquer computador) */
+
+  /* Copiar texto */
+  function textoDoLaudo() {
+    const html = window._lastRenderHtml;
+    if (!html) return '';
+    const caixa = document.createElement('div');
+    caixa.className = 'a4 td-copia';
+    caixa.style.cssText = 'position:fixed;left:-10000px;top:0;height:auto;overflow:visible;box-shadow:none';
+    caixa.innerHTML = '<div class="content">' + html + '</div>';
+    caixa.querySelectorAll('.sig-area,img,.td-cont-topo,.td-rodape').forEach(e => e.remove());
+    caixa.querySelectorAll('td,th').forEach(c => { c.textContent = c.textContent.replace(/\s+/g, ' ').trim(); });
+    caixa.querySelectorAll('.dado-row,.dado-indicacao > div').forEach(r => { r.textContent = r.textContent.replace(/\s+/g, ' ').trim(); });
+    document.body.appendChild(caixa);
+    const titulos = new Set([...caixa.querySelectorAll('.sec-titulo')].map(e => e.innerText.trim()));
+    const linhas = caixa.innerText.split('\n').map(l => l.replace(/\t/g, ' | ').replace(/[ \u00a0]+/g, ' ').trim()).filter(Boolean);
+    caixa.remove();
+    return linhas.map((l, i) => (i && titulos.has(l) ? '\n' : '') + l).join('\n');
+  }
+  function copiarTexto() {
+    const t = textoDoLaudo();
+    if (!t) return erro('O laudo ainda está vazio.');
+    const ok = () => aviso('📋 Texto do laudo copiado. Cole com Ctrl+V.');
+    const plano = () => {
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.style.cssText = 'position:fixed;left:-10000px';
+      document.body.appendChild(ta); ta.select();
+      let feito = false; try { feito = document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+      feito ? ok() : erro('Não consegui copiar. Tente de novo.');
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(ok, plano); else plano();
+  }
+
+  /* Impressão com ou sem timbrado */
+  function imprimirSemTimbrado() {
+    document.body.classList.add('td-sem-timbrado');
+    const tirar = () => { document.body.classList.remove('td-sem-timbrado'); window.removeEventListener('afterprint', tirar); };
+    window.addEventListener('afterprint', tirar);
+    imprimir();
+    setTimeout(tirar, 1500); // alguns navegadores não avisam o fim da impressão
+  }
+  function montarBotoesExtras() {
+    const imp = document.querySelector('.topbar [onclick="TD.imprimir()"], [onclick="TD.imprimir()"]');
+    if (!imp || document.getElementById('td-imp-mais')) return;
+    const grupo = document.createElement('span');
+    grupo.className = 'td-imp-grupo';
+    imp.replaceWith(grupo);
+    grupo.appendChild(imp);
+    imp.classList.add('td-imp-principal');
+    const mais = document.createElement('button');
+    mais.className = 'tbtn primary td-imp-mais'; mais.id = 'td-imp-mais'; mais.title = 'Outras opções de impressão'; mais.textContent = '▾';
+    const menu = document.createElement('div');
+    menu.className = 'td-menu';
+    menu.innerHTML = '<button data-imp="com">🖨 Imprimir com timbrado</button><button data-imp="sem">📄 Imprimir sem timbrado (papel já timbrado)</button>';
+    grupo.append(mais, menu);
+    mais.addEventListener('click', e => { e.stopPropagation(); menu.classList.toggle('open'); });
+    menu.addEventListener('click', e => {
+      const b = e.target.closest('[data-imp]'); if (!b) return;
+      menu.classList.remove('open');
+      b.dataset.imp === 'sem' ? imprimirSemTimbrado() : imprimir();
+    });
+    document.addEventListener('click', () => menu.classList.remove('open'));
+    const cop = document.createElement('button');
+    cop.className = 'tbtn'; cop.title = 'Copiar o texto do laudo para colar no prontuário'; cop.textContent = '📋 Copiar texto';
+    cop.addEventListener('click', copiarTexto);
+    grupo.after(cop);
+  }
+
+  /* Sugestão de linfonodo suspeito
+     Eixo curto ≥ 10 mm (nível II: ≥ 11 mm, van den Brekel), forma arredondada (eixo longo/curto < 2)
+     e achados da ETA 2013 (microcalcificações, degeneração cística, hiperecogenicidade, vascularização periférica). */
+  function motivosLinfonodo(l) {
+    if (!l) return [];
+    const c = config(), m = [];
+    const curto = +l.larg_mm || 0, longo = +l.comp_mm || 0;
+    const nivelII = /^II\b/.test(String(l.cadeia || ''));
+    const lim = nivelII ? (+c.linfoCurtoII || 11) : (+c.linfoCurto || 10);
+    if (curto && curto >= lim) m.push(`eixo curto ${fmtMM(curto)} (≥ ${fmtMM(lim)}${nivelII ? ' no nível II' : ''})`);
+    if (curto && longo) { const r = longo / curto; if (r < 2) m.push(`forma arredondada (eixo longo/curto ${r.toFixed(1).replace('.', ',')})`); }
+    else if (l.forma === 'arredondado') m.push('forma arredondada');
+    if (l.microcalc) m.push('microcalcificações');
+    if (l.cistico) m.push('degeneração cística');
+    if (l.hiperecog) m.push('hiperecogenicidade');
+    if (l.vasc === 'periferica' || l.vasc === 'mista') m.push('vascularização periférica');
+    return m;
+  }
+  function sugestaoLinfonodoHTML(l) {
+    const m = l && l.aspecto !== 'suspeito' ? motivosLinfonodo(l) : [];
+    return `<div class="td-linfo-sug" id="td-linfo-sug-${l ? l.id : ''}"${m.length ? '' : ' hidden'}>`
+      + (m.length ? `💡 Sugere suspeito: ${esc(m.join('; '))}. <button class="td-link" onclick="setLinfo(${l.id},'aspecto','suspeito')">Marcar como suspeito</button>` : '')
+      + `</div>`;
+  }
+  function atualizarSugestaoLinfonodo(l) {
+    const el = l && document.getElementById('td-linfo-sug-' + l.id);
+    if (el) el.outerHTML = sugestaoLinfonodoHTML(l);
+  }
+
+  /* Frases e textos editáveis */
+  const FRASES_KEY = 'thyrodimona_frases_v1';
+  const SECOES_FRASES = [
+    { k: 'indicacoes', titulo: 'Indicações frequentes', campos: [['texto', 'Indicação', 'linha']], lista: true,
+      ajuda: 'Aparecem no menu "Selecionar indicação frequente".' },
+    { k: 'chips', titulo: 'Chips de conclusão', campos: [['l', '', 'linha'], ['neutra', 'Pode ficar junto com "aspecto normal" (ex.: correlação, controle)', 'check']], lista: true,
+      ajuda: 'Os botões da aba Conclusão. Clicar põe ou tira a frase da conclusão (o ponto final entra sozinho).' },
+    { k: 'achados', titulo: 'Achados prontos', lista: true,
+      campos: [['label', 'Nome no menu', 'linha'], ['seg', 'Seção da descrição que ele preenche', 'seg'], ['desc', 'Texto na descrição', 'area'], ['concl', 'Linha na conclusão', 'area']],
+      ajuda: 'O menu "Inserir achado": troca o texto de uma seção da descrição e acrescenta a linha na conclusão.' },
+    { k: 'padroes', titulo: 'Texto padrão da descrição', campos: [['def', '', 'area']],
+      ajuda: 'O texto de cada seção da descrição num exame novo (exame normal).' },
+    { k: 'comentarios', titulo: 'Observações do rodapé', lista: true,
+      campos: [['text', 'Texto', 'area'], ['active', 'Marcada em todo laudo novo', 'check']],
+      ajuda: 'As notas com asterisco abaixo da conclusão.' },
+    { k: 'tecnica', titulo: 'Técnica', campos: [['t', '', 'area']],
+      ajuda: 'O parágrafo "Técnica" do laudo.' }
+  ];
+  let frases = null;          // { grupo, base, alvos, ... } registrado pela tela
+  let frasesDados = lerJSON(FRASES_KEY, {}) || {};   // { dados: { tireoide: {...}, cervical: {...} }, salvoEm, pendente }
+
+  const copiaProfunda = o => JSON.parse(JSON.stringify(o));
+  function prefsGrupo() { return ((frasesDados.dados || {})[frases.grupo]) || {}; }
+
+  /** Itens finais de uma seção: os do sistema (com as mudanças, sem os ocultos) e os novos. */
+  function itensFinais(k, pref) {
+    const p = pref[k] || {}, mod = p.mod || {}, ocultos = new Set(p.ocultos || []);
+    const base = frases.base[k] || [];
+    const sec = SECOES_FRASES.find(s => s.k === k);
+    const lista = base.filter(b => !ocultos.has(b.id)).map(b => Object.assign({}, b, mod[b.id] || {}));
+    if (sec.lista) (p.novos || []).forEach(n => { if (!ocultos.has(n.id)) lista.push(Object.assign({}, n)); });
+    return lista;
+  }
+
+  // o estado da tela ainda não existe durante o registro (as variáveis são criadas depois)
+  function lerEstado(f) { try { return f ? f() : null; } catch (e) { return null; } }
+  function aplicarFrases() {
+    if (!frases) return;
+    const pref = prefsGrupo(), a = frases.alvos;
+    const segs = new Set((frases.base.padroes || []).map(s => s.id));
+    if (a.chips) a.chips.splice(0, a.chips.length, ...itensFinais('chips', pref).map(({ id, l, soDoppler, neutra }) => ({ id, l, soDoppler, neutra: !!neutra })));
+    if (a.achados) a.achados.splice(0, a.achados.length, ...itensFinais('achados', pref).filter(f => segs.has(f.seg)));
+    if (a.comentarios) {
+      a.comentarios.splice(0, a.comentarios.length, ...itensFinais('comentarios', pref).map(c => ({ id: c.id, text: c.text, active: !!c.active })));
+      const est = lerEstado(frases.estadoComentarios);
+      if (est) a.comentarios.forEach(c => { if (est[c.id] === undefined) est[c.id] = c.active; });
+    }
+    if (a.padroes) {
+      const antigos = {}; a.padroes.forEach(s => { antigos[s.key] = s.def; });
+      const novos = {}; itensFinais('padroes', pref).forEach(s => { novos[s.id] = s.def; });
+      a.padroes.forEach(s => { if (novos[s.key] != null) s.def = novos[s.key]; });
+      const est = lerEstado(frases.estadoDesc);
+      if (est) a.padroes.forEach(s => { if (est[s.key] && est[s.key].text === antigos[s.key]) est[s.key].text = s.def; });
+    }
+    const sel = document.getElementById('indicacao-select');
+    if (sel && frases.base.indicacoes) {
+      const primeira = sel.options[0] ? sel.options[0].outerHTML : '<option value="">— Selecionar —</option>';
+      sel.innerHTML = primeira + itensFinais('indicacoes', pref).map(i => `<option>${esc(i.texto)}</option>`).join('');
+    }
+  }
+  function tecnica(id) {
+    if (!frases) return '';
+    const t = itensFinais('tecnica', prefsGrupo()).find(x => x.id === id);
+    return t ? esc(t.t) : '';
+  }
+
+  /** Chamada pela tela logo depois das listas de frases (antes do init). */
+  function registrarFrases(cfg) {
+    const a = cfg.alvos;
+    const sel = document.getElementById('indicacao-select');
+    const base = {
+      indicacoes: sel ? [...sel.options].filter(o => o.value).map((o, i) => ({ id: 'i' + i, texto: o.textContent.trim() })) : [],
+      chips: copiaProfunda(a.chips || []).map(c => Object.assign(c, { fixo: (cfg.fixos || []).includes(c.id) })),
+      achados: copiaProfunda(a.achados || []),
+      padroes: copiaProfunda(a.padroes || []).map(s => ({ id: s.key, titulo: s.titulo, def: s.def, soDoppler: s.soDoppler })),
+      comentarios: copiaProfunda(a.comentarios || []),
+      tecnica: copiaProfunda(cfg.tecnica || [])
+    };
+    frases = Object.assign({}, cfg, { base });
+    aplicarFrases();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { montarBotoesExtras(); montarLinkFrases(); buscarFrases(); });
+    else setTimeout(() => { montarBotoesExtras(); montarLinkFrases(); buscarFrases(); }, 0);
+  }
+
+  function gravarFrasesLocal() { try { localStorage.setItem(FRASES_KEY, JSON.stringify(frasesDados)); } catch (e) { console.warn(e); } }
+  async function enviarFrases() {
+    try {
+      await chamar('PUT', 'api/preferencias/frases', { valor: frasesDados.dados || {}, salvoEm: frasesDados.salvoEm });
+      frasesDados.pendente = false; gravarFrasesLocal();
+      return true;
+    } catch (e) { return false; }
+  }
+  async function buscarFrases() {
+    if (frasesDados.pendente) { enviarFrases(); return; }
+    let r;
+    try { r = await chamar('GET', 'api/preferencias/frases'); } catch (e) { return; }
+    if (!r || !r.valor || r.salvoEm === frasesDados.salvoEm) return;
+    const antes = JSON.stringify(prefsGrupo());
+    frasesDados = { dados: r.valor, salvoEm: r.salvoEm, pendente: false };
+    gravarFrasesLocal();
+    if (JSON.stringify(prefsGrupo()) !== antes) frasesMudaram();
+  }
+  function frasesMudaram() {
+    aplicarFrases();
+    if (typeof frases.reconstruir === 'function') frases.reconstruir();
+    if (typeof window.render === 'function') window.render();
+  }
+
+  function montarLinkFrases() {
+    const alvo = document.getElementById('concl-chips-container');
+    if (!alvo || document.getElementById('td-link-frases')) return;
+    const b = document.createElement('button');
+    b.className = 'td-link'; b.id = 'td-link-frases'; b.textContent = '✎ Editar frases';
+    b.style.cssText = 'float:right;margin-top:-2px';
+    b.addEventListener('click', abrirFrases);
+    const sec = alvo.previousElementSibling;
+    if (sec && sec.classList.contains('sec')) sec.appendChild(b); else alvo.before(b);
+  }
+
+  /* Editor */
+  let modalFrases = null, rasc = null, secAtual = 'chips';
+  function abrirFrases() {
+    if (!frases) return erro('Esta tela não tem frases para editar.');
+    if (!modalFrases) {
+      modalFrases = document.createElement('div');
+      modalFrases.className = 'modal-overlay'; modalFrases.id = 'td-modal-frases';
+      modalFrases.innerHTML = `<div class="modal td-modal td-frases">
+        <button class="modal-close" data-f="fechar">✕</button>
+        <h2>📝 Frases e textos do laudo</h2>
+        <p class="td-sub" data-f="sub"></p>
+        <div class="td-fr-wrap"><nav class="td-fr-nav"></nav><div class="td-fr-corpo"></div></div>
+        <div class="td-acoes">
+          <button class="tbtn esq warn" data-f="restaurar">Restaurar o padrão desta seção</button>
+          <button class="tbtn" data-f="fechar">Cancelar</button>
+          <button class="tbtn primary" data-f="salvar">💾 Salvar frases</button>
+        </div></div>`;
+      document.body.appendChild(modalFrases);
+      modalFrases.addEventListener('click', cliqueFrases);
+      modalFrases.addEventListener('input', editarFrase);
+      modalFrases.addEventListener('change', editarFrase);
+    }
+    rasc = copiaProfunda(prefsGrupo());
+    modalFrases.querySelector('[data-f="sub"]').textContent = (frases.grupo === 'cervical' ? 'USG Cervical' : 'USG Tireoide (com e sem Doppler)')
+      + '. Ficam salvas no servidor e valem em qualquer computador. Laudos já salvos não mudam.';
+    desenharFrases();
+    modalFrases.classList.add('open');
+  }
+  function desenharFrases() {
+    const secoes = SECOES_FRASES.filter(s => frases.base[s.k] && (frases.base[s.k].length || s.lista));
+    if (!secoes.some(s => s.k === secAtual)) secAtual = secoes[0].k;
+    modalFrases.querySelector('.td-fr-nav').innerHTML = secoes.map(s =>
+      `<button class="${s.k === secAtual ? 'on' : ''}" data-sec="${s.k}">${s.titulo}</button>`).join('');
+    const sec = SECOES_FRASES.find(s => s.k === secAtual);
+    const p = rasc[sec.k] || {}, mod = p.mod || {}, ocultos = new Set(p.ocultos || []);
+    const segs = frases.base.padroes || [];
+    const campoHTML = (it, [c, rot, tipo], idx) => {
+      const v = it[c];
+      const nome = `data-id="${esc(it.id)}" data-c="${c}"`;
+      if (tipo === 'check') return `<label class="td-fr-check"><input type="checkbox" ${nome} ${v ? 'checked' : ''} ${it.fixo ? 'disabled' : ''}> ${rot}</label>`;
+      if (tipo === 'seg') return `<div><div class="lbl">${rot}</div><select ${nome} ${it._sistema ? 'disabled' : ''}>${segs.map(s => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.titulo)}</option>`).join('')}</select></div>`;
+      const ro = it.fixo ? 'readonly title="Esta frase é usada pelas regras automáticas da conclusão e não pode ser mudada."' : '';
+      return `<div>${rot ? `<div class="lbl">${rot}</div>` : ''}${tipo === 'area'
+        ? `<textarea rows="${c === 'concl' || c === 'l' ? 2 : 3}" ${nome} ${ro}>${esc(v || '')}</textarea>`
+        : `<input type="text" ${nome} value="${esc(v || '')}" ${ro}>`}</div>`;
+    };
+    const base = (frases.base[sec.k] || []).map(b => Object.assign({ _sistema: true }, b, mod[b.id] || {}, { _mudou: !!mod[b.id], _oculto: ocultos.has(b.id) }));
+    const novos = sec.lista ? (p.novos || []).map(n => Object.assign({}, n)) : [];
+    const cartao = it => `<div class="td-fr-item${it._oculto ? ' oculto' : ''}">
+      <div class="td-fr-topo"><b>${esc(it.titulo || it.label || (it._sistema ? '' : 'Nova'))}</b>
+        ${it.soDoppler ? '<span class="td-fr-tag">só com Doppler</span>' : ''}${it.fixo ? '<span class="td-fr-tag">fixa</span>' : ''}${!it._sistema ? '<span class="td-fr-tag novo">sua</span>' : ''}
+        <span class="td-fr-acoes">
+          ${it._sistema && it._mudou ? `<button class="td-link" data-original="${esc(it.id)}">voltar ao original</button>` : ''}
+          ${it._sistema && sec.lista && !it.fixo ? `<button class="td-link" data-ocultar="${esc(it.id)}">${it._oculto ? 'mostrar' : 'ocultar'}</button>` : ''}
+          ${!it._sistema ? `<button class="td-link td-fr-apagar" data-apagar="${esc(it.id)}">apagar</button>` : ''}
+        </span></div>
+      ${it._oculto ? '<div class="td-fr-ocultado">Oculta: não aparece na tela.</div>' : sec.campos.map(f => campoHTML(it, f)).join('')}
+    </div>`;
+    modalFrases.querySelector('.td-fr-corpo').innerHTML = `<p class="td-sub">${sec.ajuda}</p>`
+      + base.concat(novos).map(cartao).join('')
+      + (sec.lista ? `<button class="tbtn" data-f="adicionar" style="width:100%">+ Adicionar</button>` : '');
+  }
+  function secaoRasc(k) {
+    const p = rasc[k] = rasc[k] || {};
+    p.mod = p.mod || {}; p.ocultos = p.ocultos || []; p.novos = p.novos || [];
+    return p;
+  }
+  function editarFrase(e) {
+    const el = e.target, id = el.dataset.id, c = el.dataset.c;
+    if (!id || !c) return;
+    if (e.type === 'change' && el.type !== 'checkbox' && el.tagName !== 'SELECT') return;
+    const v = el.type === 'checkbox' ? el.checked : el.value;
+    const p = secaoRasc(secAtual);
+    const novo = p.novos.find(n => n.id === id);
+    if (novo) { novo[c] = v; return; }
+    const b = (frases.base[secAtual] || []).find(x => x.id === id); if (!b) return;
+    const m = p.mod[id] = p.mod[id] || {};
+    if (v === b[c] || (v === '' && b[c] == null)) delete m[c]; else m[c] = v;
+    if (!Object.keys(m).length) delete p.mod[id];
+  }
+  function cliqueFrases(e) {
+    if (e.target === modalFrases) return fecharFrases();
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.sec) { secAtual = t.dataset.sec; return desenharFrases(); }
+    const p = secaoRasc(secAtual);
+    if (t.dataset.ocultar) { const i = p.ocultos.indexOf(t.dataset.ocultar); i < 0 ? p.ocultos.push(t.dataset.ocultar) : p.ocultos.splice(i, 1); return desenharFrases(); }
+    if (t.dataset.original) { delete p.mod[t.dataset.original]; return desenharFrases(); }
+    if (t.dataset.apagar) { if (!confirm('Apagar esta frase?')) return; p.novos = p.novos.filter(n => n.id !== t.dataset.apagar); return desenharFrases(); }
+    const f = t.dataset.f;
+    if (f === 'fechar') fecharFrases();
+    if (f === 'adicionar') {
+      const id = 'u' + Date.now().toString(36);
+      const n = { indicacoes: { id, texto: '' }, chips: { id, l: '' }, comentarios: { id, text: '', active: false },
+        achados: { id, label: '', seg: (frases.base.padroes[0] || {}).id, desc: '', concl: '' } }[secAtual];
+      p.novos.push(n); desenharFrases();
+      const campos = modalFrases.querySelectorAll(`[data-id="${id}"]`); if (campos[0]) campos[0].focus();
+    }
+    if (f === 'restaurar') {
+      const nome = SECOES_FRASES.find(s => s.k === secAtual).titulo;
+      if (!confirm(`Voltar "${nome}" ao texto original do sistema? As suas frases desta seção serão apagadas.`)) return;
+      delete rasc[secAtual]; desenharFrases();
+    }
+    if (f === 'salvar') salvarFrases();
+  }
+  function limparRasc(r) {
+    Object.keys(r).forEach(k => {
+      const p = r[k] || {};
+      if (p.novos) p.novos = p.novos.filter(n => (n.texto || n.l || n.text || n.label || n.desc || '').trim());
+      if (p.novos && !p.novos.length) delete p.novos;
+      if (p.mod && !Object.keys(p.mod).length) delete p.mod;
+      if (p.ocultos && !p.ocultos.length) delete p.ocultos;
+      if (!Object.keys(p).length) delete r[k];
+    });
+    return r;
+  }
+  async function salvarFrases() {
+    frasesDados = { dados: Object.assign({}, frasesDados.dados || {}, { [frases.grupo]: limparRasc(rasc) }), salvoEm: new Date().toISOString(), pendente: true };
+    gravarFrasesLocal();
+    fecharFrases();
+    frasesMudaram();
+    const ok = await enviarFrases();
+    aviso(ok ? '✅ Frases salvas no servidor.' : '💾 Frases salvas neste navegador. Vão para o servidor quando ele responder.');
+  }
+  function fecharFrases() { if (modalFrases) modalFrases.classList.remove('open'); }
+
   /* ---------- API pública ---------- */
   window.TD = {
     config, iniciarPagina, assinaturaHTML, imprimir, abrirConfig, hoje, virarNovoExame,
@@ -1487,6 +1842,7 @@
     exportarExame, importarExame, importarBanco, exportarBanco, mesclarBanco, aviso,
     salvarExame, excluirExame, sincronizar, abrirLixeira, trazerDoDrive, chaveNome,
     tirads, alternarFoco, focosSel, FOCOS, comparacao, esc,
-    erro, registrarTela, marcarLimpo, abrirBanco, fecharBanco, renderBanco, abrirExame, excluirDoBanco, alternarTema, TELAS, paginar, tirarNormalContraditorio
+    erro, registrarTela, marcarLimpo, abrirBanco, fecharBanco, renderBanco, abrirExame, excluirDoBanco, alternarTema, TELAS, paginar, tirarNormalContraditorio,
+    copiarTexto, textoDoLaudo, imprimirSemTimbrado, registrarFrases, abrirFrases, tecnica, motivosLinfonodo, sugestaoLinfonodoHTML, atualizarSugestaoLinfonodo
   };
 })();

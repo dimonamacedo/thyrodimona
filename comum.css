@@ -191,3 +191,32 @@ html[data-tema="claro"] .td-toast,html[data-tema="claro"] .td-rascunho{box-shado
 .td-compacto .obs-texto{margin-top:1.2mm}
 .td-compacto .sig-area{margin-top:2mm}
 .td-cont-topo .td-cont-tit{text-transform:uppercase;letter-spacing:.6px;font-size:7.8pt}
+
+/* ===== Fase 6: copiar texto, imprimir sem timbrado, frases editáveis, sugestão de linfonodo ===== */
+.td-imp-grupo{position:relative;display:inline-flex}
+.td-imp-grupo .td-imp-principal{border-top-right-radius:0;border-bottom-right-radius:0}
+.td-imp-grupo .td-imp-mais{border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid #0003;padding:7px 8px}
+.td-menu{display:none;position:absolute;top:100%;right:0;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px #0006;z-index:300;min-width:290px;padding:4px}
+.td-menu.open{display:block}
+.td-menu button{display:block;width:100%;text-align:left;white-space:nowrap;background:none;border:none;color:var(--ink);font-size:13px;padding:8px 10px;border-radius:4px;cursor:pointer}
+.td-menu button:hover{background:var(--panel2)}
+@media print{body.td-sem-timbrado .a4 .bg{display:none!important}}
+.td-linfo-sug{font-size:11px;color:var(--calc);background:var(--panel2);border:1px dashed var(--calc);border-radius:5px;padding:5px 7px;margin-top:6px;line-height:1.45}
+.td-linfo-sug .td-link{font-size:11px}
+.td-frases{width:900px;max-width:96vw}
+.td-fr-wrap{display:grid;grid-template-columns:200px 1fr;gap:14px;min-height:380px}
+.td-fr-nav{display:flex;flex-direction:column;gap:4px}
+.td-fr-nav button{text-align:left;background:var(--chip);border:1px solid var(--line);color:var(--ink);border-radius:5px;padding:8px 10px;font-size:13px;cursor:pointer}
+.td-fr-nav button.on{background:var(--accent-d);border-color:var(--accent);color:#fff}
+.td-fr-corpo{max-height:58vh;overflow:auto;padding-right:4px}
+.td-fr-item{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px;background:var(--panel2);display:flex;flex-direction:column;gap:6px}
+.td-fr-item.oculto{opacity:.55}
+.td-fr-item textarea{min-height:0}
+.td-fr-topo{display:flex;align-items:center;gap:6px;font-size:12px;min-height:16px}
+.td-fr-acoes{margin-left:auto;display:flex;gap:10px}
+.td-fr-tag{font-size:10px;border:1px solid var(--line);border-radius:3px;padding:0 4px;color:var(--dim)}
+.td-fr-tag.novo{border-color:var(--accent);color:var(--accent)}
+.td-fr-apagar{color:var(--warn)!important}
+.td-fr-ocultado{font-size:12px;color:var(--dim)}
+.td-fr-check{display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer}
+.td-fr-check input{width:15px;height:15px;accent-color:var(--accent)}
