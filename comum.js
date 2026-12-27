@@ -163,7 +163,6 @@
   function virarNovoExame() {
     document._currentPatId = null;
     setCampo('data', hoje());
-    setCampo('numExame', '');
     restaurarComparacao(null); // o exame de origem vira o anterior a comparar
     if (typeof window.render === 'function') window.render();
     aviso('📄 Exame novo criado a partir do anterior. Atualize os dados e salve.');

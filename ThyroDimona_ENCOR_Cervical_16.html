@@ -132,9 +132,8 @@ select option{background:var(--panel2)}
       <div><div class="lbl">Sexo</div><select id="sexo" onchange="render()"><option value="F">Feminino</option><option value="M">Masculino</option></select></div>
       <div><div class="lbl">Data</div><input type="date" id="data" oninput="render()"></div>
     </div>
-    <div class="row c2">
+    <div class="row">
       <div><div class="lbl">Convênio</div><input type="text" id="convenio" oninput="render()" placeholder="Particular"></div>
-      <div><div class="lbl">Nº Exame</div><input type="text" id="numExame" oninput="render()" placeholder="Opcional"></div>
     </div>
     <div class="row c2">
       <div><div class="lbl">Médico Solicitante</div><input type="text" id="solicitante" oninput="render()" placeholder="Dr(a)."></div>
@@ -1175,7 +1174,6 @@ function render() {
   const executante  = getVal('executante','DRA. DIMONA MACÊDO');
   const indicacao   = getVal('indicacao','');
   const histTxt     = TD.rotulosChips('chips-historico', chipsState.historico);
-  const numEx       = getVal('numExame','');
   const sigName  = getVal('sig-name','DRA. DIMONA MACÊDO');
   const sigQual  = getVal('sig-qual','Endocrinologista');
   const sigCrm   = getVal('sig-crmrqe','CRM-BA 27.596 / RQE 17.530');
@@ -1447,7 +1445,7 @@ function render() {
     <div class="laudo-title">ULTRASSONOGRAFIA CERVICAL COM DOPPLER</div>
     <div class="laudo-dados">
       <div class="dado-row"><span class="dado-label">Paciente:</span><span class="dado-val">&nbsp;${paciente}</span></div>
-      <div class="dado-row"><span class="dado-label">Data:</span><span class="dado-val">&nbsp;${dataBr}${numEx?' &nbsp;|&nbsp; Nº '+numEx:''}</span></div>
+      <div class="dado-row"><span class="dado-label">Data:</span><span class="dado-val">&nbsp;${dataBr}</span></div>
       <div class="dado-row"><span class="dado-label">Idade:</span><span class="dado-val">&nbsp;${idade} anos &nbsp;|&nbsp; ${sexo}</span></div>
       <div class="dado-row"><span class="dado-label">Convênio:</span><span class="dado-val">&nbsp;${convenio}</span></div>
       <div class="dado-row"><span class="dado-label">Solicitante:</span><span class="dado-val">&nbsp;${solicitante}</span></div>
@@ -1538,7 +1536,7 @@ function patSnap() {
     tipoExame: TIPO_EXAME,
     paciente:getVal('paciente'), idade:getVal('idade'), sexo:getVal('sexo','F'),
     data:getVal('data'), convenio:getVal('convenio'), solicitante:getVal('solicitante'),
-    executante:getVal('executante'), numExame:getVal('numExame'), indicacao:getVal('indicacao'),
+    executante:getVal('executante'), indicacao:getVal('indicacao'),
     descState: Object.fromEntries(Object.entries(descState).map(([k,v])=>[k,{...v}])),
     achadoInserido: {...achadoInserido},
     chipsState: JSON.parse(JSON.stringify(chipsState)),
@@ -1558,7 +1556,7 @@ function patRestore(snap) {
   const se=document.getElementById('sexo'); if(se) se.value=snap.sexo||'F';
   s('data',snap.data); s('convenio',snap.convenio); s('solicitante',snap.solicitante);
   s('executante',snap.executante||'DRA. DIMONA MACÊDO');
-  s('numExame',snap.numExame); s('indicacao',snap.indicacao);
+  s('indicacao',snap.indicacao);
   if(snap.descState) { Object.entries(snap.descState).forEach(([k,v])=>{ if(descState[k]) descState[k]={...v}; }); buildDescSegs(); }
   if(snap.achadoInserido) achadoInserido = {...snap.achadoInserido};
   if(snap.chipsState) { chipsState=JSON.parse(JSON.stringify(snap.chipsState)); syncChipsUI(); }

@@ -191,9 +191,8 @@ select option{background:var(--panel2)}
       </div>
       <div><div class="lbl">Data</div><input type="date" id="data" oninput="render()"></div>
     </div>
-    <div class="row c2">
+    <div class="row">
       <div><div class="lbl">Convênio</div><input type="text" id="convenio" oninput="render()" placeholder="Particular"></div>
-      <div><div class="lbl">Nº Exame</div><input type="text" id="numExame" oninput="render()" placeholder="Opcional"></div>
     </div>
     <div class="row c2">
       <div><div class="lbl">Médico Solicitante</div><input type="text" id="solicitante" oninput="render()" placeholder="Dr(a)."></div>
@@ -1181,7 +1180,6 @@ function render() {
   const sigName = getVal('sig-name',TD.config().nome);
   const sigQual = getVal('sig-qual',TD.config().qual);
   const sigCrm = getVal('sig-crmrqe','');
-  const numEx = getVal('numExame','');
   
   // Volumes
   const vld = getVolVal('vol_ld'); const vle = getVolVal('vol_le');
@@ -1414,7 +1412,7 @@ function render() {
     <div class="laudo-title">${COM_DOPPLER ? 'ULTRASSONOGRAFIA DE TIREOIDE COM DOPPLER' : 'ULTRASSONOGRAFIA DE TIREOIDE'}</div>
     <div class="laudo-dados">
       <div class="dado-row"><span class="dado-label">Paciente:</span><span class="dado-val">&nbsp;${paciente}</span></div>
-      <div class="dado-row"><span class="dado-label">Data:</span><span class="dado-val">&nbsp;${dataBr}${numEx?' &nbsp;|&nbsp; Nº '+numEx:''}</span></div>
+      <div class="dado-row"><span class="dado-label">Data:</span><span class="dado-val">&nbsp;${dataBr}</span></div>
       <div class="dado-row"><span class="dado-label">Idade:</span><span class="dado-val">&nbsp;${idade} anos &nbsp;|&nbsp; ${sexo}</span></div>
       <div class="dado-row"><span class="dado-label">Convênio:</span><span class="dado-val">&nbsp;${convenio}</span></div>
       <div class="dado-row"><span class="dado-label">Solicitante:</span><span class="dado-val">&nbsp;${solicitante}</span></div>
@@ -1530,7 +1528,7 @@ function patSnap() {
     id: (document._currentPatId || null),
     paciente:getVal('paciente'), idade:getVal('idade'), sexo:getVal('sexo','F'),
     data:getVal('data'), convenio:getVal('convenio'), solicitante:getVal('solicitante'),
-    executante:getVal('executante'), crmrqe:getVal('crmrqe'), numExame:getVal('numExame'),
+    executante:getVal('executante'), crmrqe:getVal('crmrqe'),
     indicacao:getVal('indicacao'),
     tipoExame: TIPO_EXAME,
     ld_comp:getVal('ld_comp'), ld_larg:getVal('ld_larg'), ld_esp:getVal('ld_esp'),
@@ -1557,7 +1555,7 @@ function patRestore(snap) {
   s('paciente',snap.paciente); s('idade',snap.idade); 
   const sexoEl=document.getElementById('sexo'); if(sexoEl)sexoEl.value=snap.sexo||'F';
   s('data',snap.data); s('convenio',snap.convenio); s('solicitante',snap.solicitante);
-  s('executante',snap.executante); s('crmrqe',snap.crmrqe); s('numExame',snap.numExame);
+  s('executante',snap.executante); s('crmrqe',snap.crmrqe);
   s('indicacao',snap.indicacao);
   s('ld_comp',snap.ld_comp); s('ld_larg',snap.ld_larg); s('ld_esp',snap.ld_esp);
   s('le_comp',snap.le_comp); s('le_larg',snap.le_larg); s('le_esp',snap.le_esp);
